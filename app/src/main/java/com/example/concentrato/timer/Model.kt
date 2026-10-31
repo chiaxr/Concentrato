@@ -1,0 +1,108 @@
+package com.example.concentrato.timer
+
+/*
+ * Pure-Kotlin timer model. Nothing in this package touches Android APIs, so the rules can be unit
+ * tested on the JVM. All timestamps are milliseconds on the app's session timeline (see
+ * SessionClock), which behaves like a monotonic clock that is roughly aligned to wall-clock time.
+ */
+
+const val MINUTE_MS = 60_000L
+
+/** Switching back within this long after a switch treats the first switch as a mis-tap. */
+const val UNDO_WINDOW_MS = 5_000L
+
+/** Durations for a session. A copy is frozen into each session when it starts. */
+data class TimerConfig(
+    val focusMs: Long = 25 * MINUTE_MS,
+    val shortRestMs: Long = 5 * MINUTE_MS,
+    val longRestMs: Long = 15 * MINUTE_MS,
+    val blocksPerCycle: Int = 4,
+) {
+    fun isLongRest(block: Int) = block + 1 >= blocksPerCycle
+
+    /** The rest budget of [block] (0-based): the long rest for the last block of the cycle. */
+    fun restBudgetMs(block: Int) = if (isLongRest(block)) longRestMs else shortRestMs
+
+    companion object {
+        val Classic = TimerConfig()
+    }
+}
+
+enum class Mode {
+    /** The focus clock is running. */
+    FOCUS,
+
+    /** The rest clock is running: either a break mid-block or the rest after focus is done. */
+    REST,
+
+    /** Both clocks are frozen. Pausing is never counted as rest. */
+    PAUSED,
+
+    /** The previous block is finished; waiting for the user to start the next one. */
+    READY,
+
+    /** Every block in the cycle is done. The app clears the session when it gets here. */
+    COMPLETE,
+}
+
+/**
+ * Full persisted state of a session. Each block has two clocks: focus (fixed length) and rest (a
+ * budget). Display values are derived from this plus "now" by [TimerEngine.snapshot]; nothing here
+ * is decremented by a ticking loop.
+ */
+data class Session(
+    val id: Long,
+    val config: TimerConfig,
+    val mode: Mode,
+    /** 0-based index of the current block, or of the next one while [Mode.READY]. */
+    val block: Int = 0,
+    /** Focus time in the current block, excluding the running segment. */
+    val focusDoneMs: Long = 0,
+    /** Rest time in the current block, excluding the running segment. */
+    val restUsedMs: Long = 0,
+    /** Start of the current segment (running focus or rest, pause, or ready). */
+    val segmentStart: Long,
+    /** Mode of the segment before this one, used to undo a mis-tapped switch. */
+    val previousMode: Mode? = null,
+    /** While paused: the mode to go back to. */
+    val pausedFrom: Mode? = null,
+    /** Set once the "rest used up" alert has fired for the current rest segment. */
+    val restOverAlerted: Boolean = false,
+) {
+    val focusComplete get() = focusDoneMs >= config.focusMs
+}
+
+sealed interface TimerEvent {
+    val at: Long
+
+    /** Focus reached zero; rest started with [restLeftMs] of budget. */
+    data class FocusDone(override val at: Long, val restLeftMs: Long) : TimerEvent
+
+    /** The rest budget ran out during a mid-block break; [focusLeftMs] of focus remain. */
+    data class RestUsedUp(override val at: Long, val focusLeftMs: Long) : TimerEvent
+
+    /** A block finished; [nextBlock] (0-based) is ready to start. */
+    data class BlockDone(override val at: Long, val nextBlock: Int) : TimerEvent
+
+    data class SessionCompleted(override val at: Long) : TimerEvent
+}
+
+data class Transition(val session: Session, val events: List<TimerEvent> = emptyList())
+
+/** Everything the UI needs to draw the current state. */
+data class TimerSnapshot(
+    val mode: Mode,
+    /** While paused, the mode that was running. */
+    val pausedFrom: Mode?,
+    /** 1-based block number for display. */
+    val blockNumber: Int,
+    val totalBlocks: Int,
+    val focusTotalMs: Long,
+    val focusLeftMs: Long,
+    val restTotalMs: Long,
+    /** Negative when a mid-block break has run past the rest budget. */
+    val restLeftMs: Long,
+    val isLongRest: Boolean,
+    /** When the running clock next reaches a boundary, if one is coming. */
+    val endsAt: Long?,
+)

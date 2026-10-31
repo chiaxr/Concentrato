@@ -1,0 +1,232 @@
+package com.example.concentrato.timer
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TimerEngineTest {
+
+    private val config = TimerConfig(
+        focusMs = 25 * MINUTE_MS,
+        shortRestMs = 5 * MINUTE_MS,
+        longRestMs = 15 * MINUTE_MS,
+        blocksPerCycle = 4,
+    )
+    private val t0 = 1_000_000L
+    private fun at(minutes: Double) = t0 + (minutes * MINUTE_MS).toLong()
+    private val Int.min get() = this * MINUTE_MS
+    private val Int.sec get() = this * 1_000L
+
+    @Test
+    fun readmeExample_restMidBlockFreezesFocusAndSpendsRest() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        assertEquals(Mode.REST, s.mode)
+
+        val resting = TimerEngine.snapshot(s, at(12.0))
+        assertEquals(15.min, resting.focusLeftMs)
+        assertEquals(3.min, resting.restLeftMs)
+
+        s = TimerEngine.toggle(s, at(13.0)).session
+        val back = TimerEngine.snapshot(s, at(13.0))
+        assertEquals(Mode.FOCUS, back.mode)
+        assertEquals(15.min, back.focusLeftMs)
+        assertEquals(2.min, back.restLeftMs)
+
+        // Focus ends 15 min later and the remaining 2 min of rest start on their own.
+        val t = TimerEngine.advance(s, at(28.0))
+        assertEquals(Mode.REST, t.session.mode)
+        assertEquals(at(28.0), t.session.segmentStart)
+        assertEquals(2.min, (t.events.single() as TimerEvent.FocusDone).restLeftMs)
+        assertEquals(2.min, TimerEngine.snapshot(t.session, at(28.0)).restLeftMs)
+    }
+
+    @Test
+    fun endOfBlockRestFinishesTheBlock() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.advance(s, at(25.0)).session
+        assertEquals(Mode.REST, s.mode)
+        val t = TimerEngine.advance(s, at(30.0))
+        assertEquals(Mode.READY, t.session.mode)
+        assertEquals(1, t.session.block)
+        assertEquals(TimerEvent.BlockDone(at(30.0), 1), t.events.single())
+        assertNull(TimerEngine.nextBoundary(t.session))
+
+        s = TimerEngine.toggle(t.session, at(31.0)).session
+        val snap = TimerEngine.snapshot(s, at(31.0))
+        assertEquals(Mode.FOCUS, snap.mode)
+        assertEquals(2, snap.blockNumber)
+        assertEquals(25.min, snap.focusLeftMs)
+        assertEquals(5.min, snap.restLeftMs)
+    }
+
+    @Test
+    fun restPastTheBudgetGoesIntoOvertimeAndAlertsOnce() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        assertEquals(at(15.0), TimerEngine.nextBoundary(s))
+
+        val t = TimerEngine.advance(s, at(16.0))
+        assertEquals(Mode.REST, t.session.mode)
+        assertEquals(TimerEvent.RestUsedUp(at(15.0), 15.min), t.events.single())
+        assertNull(TimerEngine.nextBoundary(t.session))
+        assertTrue(TimerEngine.advance(t.session, at(30.0)).events.isEmpty())
+
+        val snap = TimerEngine.snapshot(t.session, at(17.0))
+        assertEquals((-2).min, snap.restLeftMs)
+        assertEquals(15.min, snap.focusLeftMs)
+    }
+
+    @Test
+    fun restAlreadySpent_blockEndsWhenFocusDoes() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(5.0)).session
+        s = TimerEngine.toggle(s, at(12.0)).session // 7 min of rest: 2 over budget
+        val t = TimerEngine.advance(s, at(32.0))
+        assertEquals(Mode.READY, t.session.mode)
+        assertTrue(t.events[0] is TimerEvent.FocusDone)
+        assertEquals(TimerEvent.BlockDone(at(32.0), 1), t.events[1])
+    }
+
+    @Test
+    fun switchingDuringEndOfBlockRestStartsTheNextBlock() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.advance(s, at(26.0)).session
+        val t = TimerEngine.toggle(s, at(27.0))
+        assertEquals(Mode.FOCUS, t.session.mode)
+        assertEquals(1, t.session.block)
+        assertEquals(at(27.0), t.session.segmentStart)
+    }
+
+    @Test
+    fun quickSecondSwitchUndoesAMisTap() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session // to rest
+        s = TimerEngine.toggle(s, at(10.0) + 3.sec).session // back within the undo window
+        val snap = TimerEngine.snapshot(s, at(10.0) + 3.sec)
+        assertEquals(Mode.FOCUS, snap.mode)
+        assertEquals(5.min, snap.restLeftMs) // no rest spent
+        assertEquals(15.min - 3.sec, snap.focusLeftMs) // the 3 s counted as focus
+    }
+
+    @Test
+    fun quickSecondSwitchFromRestSideCountsAsRest() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session // rest
+        s = TimerEngine.toggle(s, at(12.0)).session // focus (2 min rest spent)
+        s = TimerEngine.toggle(s, at(12.0) + 2.sec).session // mis-tap: back to rest
+        val snap = TimerEngine.snapshot(s, at(12.0) + 2.sec)
+        assertEquals(Mode.REST, snap.mode)
+        assertEquals(15.min, snap.focusLeftMs)
+        assertEquals(3.min - 2.sec, snap.restLeftMs)
+    }
+
+    @Test
+    fun slowSwitchesAreNotUndone() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.toggle(s, at(10.0) + UNDO_WINDOW_MS).session
+        assertEquals(5.min - UNDO_WINDOW_MS, TimerEngine.snapshot(s, at(11.0)).restLeftMs)
+    }
+
+    @Test
+    fun cannotSwitchToRestWithNoRestLeft() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(5.0)).session
+        s = TimerEngine.toggle(s, at(11.0)).session // 6 min rest: budget spent
+        // Blocked straight away, even inside the undo window right after leaving rest.
+        assertFalse(TimerEngine.canToggle(s, at(11.0)))
+        assertFalse(TimerEngine.canToggle(s, at(11.0) + 2.sec))
+        assertEquals(Mode.FOCUS, TimerEngine.toggle(s, at(11.0) + 2.sec).session.mode)
+        assertFalse(TimerEngine.canToggle(s, at(12.0)))
+        assertTrue(TimerEngine.canToggle(TimerEngine.start(config, t0), at(1.0)))
+    }
+
+    @Test
+    fun pauseFreezesBothClocksAndIsNotRest() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.pause(s, at(10.0)).session
+        assertEquals(Mode.PAUSED, s.mode)
+        assertNull(TimerEngine.nextBoundary(s))
+        val paused = TimerEngine.snapshot(s, at(40.0))
+        assertEquals(15.min, paused.focusLeftMs)
+        assertEquals(5.min, paused.restLeftMs)
+
+        s = TimerEngine.resume(s, at(40.0)).session
+        assertEquals(Mode.FOCUS, s.mode)
+        assertEquals(at(55.0), TimerEngine.nextBoundary(s))
+    }
+
+    @Test
+    fun pauseDuringRestResumesResting() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.pause(s, at(11.0)).session
+        s = TimerEngine.toggle(s, at(20.0)).session // the switch resumes when paused
+        val snap = TimerEngine.snapshot(s, at(20.0))
+        assertEquals(Mode.REST, snap.mode)
+        assertEquals(4.min, snap.restLeftMs)
+    }
+
+    @Test
+    fun skipFocusThenSkipRest() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.skip(s, at(10.0)).session
+        assertEquals(Mode.REST, s.mode)
+        assertEquals(0L, TimerEngine.snapshot(s, at(10.0)).focusLeftMs)
+        assertEquals(at(15.0), TimerEngine.nextBoundary(s))
+        s = TimerEngine.skip(s, at(11.0)).session
+        assertEquals(Mode.READY, s.mode)
+        assertEquals(1, s.block)
+    }
+
+    @Test
+    fun lastBlockHasLongRestThenCompletes() {
+        var s = TimerEngine.start(config, t0)
+        var now = t0
+        repeat(3) {
+            now += 30.min
+            s = TimerEngine.advance(s, now).session
+            assertEquals(Mode.READY, s.mode)
+            s = TimerEngine.toggle(s, now).session
+        }
+        assertTrue(TimerEngine.snapshot(s, now).isLongRest)
+        now += 25.min
+        s = TimerEngine.advance(s, now).session
+        assertEquals(15.min, TimerEngine.snapshot(s, now).restLeftMs)
+        val done = TimerEngine.advance(s, now + 15.min)
+        assertEquals(Mode.COMPLETE, done.session.mode)
+        assertTrue(done.events.last() is TimerEvent.SessionCompleted)
+        assertNull(TimerEngine.nextBoundary(done.session))
+    }
+
+    @Test
+    fun advanceResolvesSeveralBoundariesAtOnce() {
+        // e.g. the process was dead across focus end and rest end.
+        val t = TimerEngine.advance(TimerEngine.start(config, t0), at(45.0))
+        assertEquals(Mode.READY, t.session.mode)
+        assertEquals(at(30.0), t.session.segmentStart)
+        assertEquals(2, t.events.size)
+    }
+
+    @Test
+    fun focusNeverGoesNegative() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(24.0)).session
+        val snap = TimerEngine.snapshot(s, at(200.0))
+        assertEquals(1.min, snap.focusLeftMs)
+        assertFalse(snap.restLeftMs > 0)
+    }
+
+    @Test
+    fun actionsAfterCompleteAreNoOps() {
+        var s = TimerEngine.start(config.copy(blocksPerCycle = 1), t0)
+        s = TimerEngine.advance(s, at(45.0)).session // focus 25 + long rest 15
+        assertEquals(Mode.COMPLETE, s.mode)
+        val again = TimerEngine.toggle(s, at(46.0))
+        assertEquals(s, again.session)
+        assertTrue(again.events.isEmpty())
+    }
+}

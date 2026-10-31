@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Concentrato's icon: a tomato seen from above, its calyx shaped like a C. Drawn on a 100-unit
+     grid and scaled so the 100-unit tomato fills the 66dp circle that Wear launchers show of the 108dp icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.66"
+        android:scaleY="0.66"
+        android:translateX="21"
+        android:translateY="21">
+        <path
+            android:pathData="M 57.73 62.86 A 15.0 15.0 0 1 1 57.73 37.14"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="6"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FF7FD6C2"
+            android:pathData="M 56.36 60.18 L 59.54 65.26 Q 65.71 74.78 74.24 87.91 Q 57.01 78.49 44.8 67.23 L 46.53 61.49 A 12 12 0 0 0 56.36 60.18 Z"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF7FD6C2"
+            android:pathData="M 46.53 61.49 L 44.8 67.23 Q 36.69 76.15 25.36 87.65 Q 29.07 70.56 33.61 57.44 L 39.07 54.96 A 12 12 0 0 0 46.53 61.49 Z"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF7FD6C2"
+            android:pathData="M 39.07 54.96 L 33.61 57.44 Q 21.04 54.73 5 50 Q 21.04 45.27 33.61 42.56 L 39.07 45.04 A 12 12 0 0 0 39.07 54.96 Z"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF7FD6C2"
+            android:pathData="M 39.07 45.04 L 33.61 42.56 Q 29.07 29.44 25.36 12.35 Q 36.69 23.85 44.8 32.77 L 46.53 38.51 A 12 12 0 0 0 39.07 45.04 Z"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF7FD6C2"
+            android:pathData="M 46.53 38.51 L 44.8 32.77 Q 57.01 21.51 74.24 12.09 Q 65.71 25.22 59.54 34.74 L 56.36 39.82 A 12 12 0 0 0 46.53 38.51 Z"
+            android:strokeColor="#FF7FD6C2"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF2B0800"
+            android:pathData="M45,50a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+    </group>
+</vector>

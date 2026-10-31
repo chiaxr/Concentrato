@@ -1,0 +1,229 @@
+package com.example.concentrato.timer
+
+/**
+ * State machine for a session of focus blocks. Each block has a focus clock and a rest budget, and
+ * one switch moves between them:
+ *
+ * - Switching to rest mid-block freezes focus and spends rest budget. Past the budget, rest runs
+ *   into overtime (negative rest left) and an alert fires once.
+ * - When focus reaches zero, rest starts on its own with whatever budget is left.
+ * - When the end-of-block rest runs out the block is done: READY for the next one, or COMPLETE
+ *   after the last block of the cycle.
+ * - A second switch within [UNDO_WINDOW_MS] undoes the first: that time goes back to the mode the
+ *   user came from.
+ *
+ * Every action first calls [advance] so that boundaries that passed while nobody was looking
+ * (screen off, process dead) are resolved at the exact time they happened. Actions that do not
+ * apply to the current mode return the advanced session unchanged. Nothing is kept once a session
+ * ends: there is no history and no per-session statistics.
+ */
+object TimerEngine {
+
+    fun start(config: TimerConfig, now: Long): Session =
+        Session(id = now, config = config, mode = Mode.FOCUS, segmentStart = now)
+
+    /** Resolves any boundary that has passed by [now]. */
+    fun advance(session: Session, now: Long): Transition {
+        var s = session
+        val events = mutableListOf<TimerEvent>()
+        while (true) {
+            s = when (s.mode) {
+                Mode.FOCUS -> {
+                    val end = s.segmentStart + focusLeftAtSegmentStart(s)
+                    if (now < end) break
+                    focusDone(s, end, events)
+                }
+                Mode.REST -> {
+                    val budgetLeft = restLeftAtSegmentStart(s)
+                    val end = s.segmentStart + budgetLeft
+                    when {
+                        s.focusComplete && now >= end -> finishBlock(s, maxOf(end, s.segmentStart), events)
+                        !s.focusComplete && budgetLeft > 0 && now >= end && !s.restOverAlerted -> {
+                            events += TimerEvent.RestUsedUp(end, s.config.focusMs - s.focusDoneMs)
+                            s.copy(restOverAlerted = true)
+                        }
+                        else -> break
+                    }
+                }
+                else -> break
+            }
+        }
+        return Transition(s, events)
+    }
+
+    /**
+     * The one-button action: focus ⇄ rest. During the end-of-block rest it starts the next block;
+     * while READY it starts the block; while PAUSED it resumes.
+     */
+    fun toggle(session: Session, now: Long): Transition = act(session, now) { s, events ->
+        when (s.mode) {
+            Mode.FOCUS -> if (canToggle(s, now)) enter(closeSegment(s, now, allowUndo = true), Mode.REST, now) else s
+            Mode.REST -> if (s.focusComplete) {
+                val finished = finishBlock(s, now, events)
+                if (finished.mode == Mode.READY) startBlock(finished, now) else finished
+            } else {
+                enter(closeSegment(s, now, allowUndo = true), Mode.FOCUS, now)
+            }
+            Mode.READY -> startBlock(s, now)
+            Mode.PAUSED -> resumeFromPause(s, now)
+            Mode.COMPLETE -> s
+        }
+    }
+
+    /** Whether [toggle] does anything. Switching from focus to rest needs rest budget left. */
+    fun canToggle(session: Session, now: Long): Boolean {
+        val s = advance(session, now).session
+        if (s.mode != Mode.FOCUS) return s.mode != Mode.COMPLETE
+        return restLeftAtSegmentStart(s) > 0
+    }
+
+    fun pause(session: Session, now: Long): Transition = act(session, now) { s, _ ->
+        if (s.mode != Mode.FOCUS && s.mode != Mode.REST) return@act s
+        closeSegment(s, now, allowUndo = false).copy(
+            mode = Mode.PAUSED,
+            pausedFrom = s.mode,
+            previousMode = null,
+            segmentStart = now,
+        )
+    }
+
+    fun resume(session: Session, now: Long): Transition = act(session, now) { s, _ ->
+        if (s.mode != Mode.PAUSED) s else resumeFromPause(s, now)
+    }
+
+    /** Skips the rest of the current focus (going to rest) or the rest of the block's rest. */
+    fun skip(session: Session, now: Long): Transition = act(session, now) { s, events ->
+        val running = if (s.mode == Mode.PAUSED) s.copy(mode = s.pausedFrom ?: Mode.FOCUS, segmentStart = now) else s
+        when (running.mode) {
+            Mode.FOCUS, Mode.REST -> if (running.focusComplete) {
+                finishBlock(running, now, events)
+            } else {
+                val closed = closeSegment(running, now, allowUndo = false)
+                    .copy(focusDoneMs = running.config.focusMs, pausedFrom = null)
+                val resting = enter(closed, Mode.REST, now).copy(previousMode = null)
+                if (restLeftAtSegmentStart(resting) <= 0) finishBlock(resting, now, events) else resting
+            }
+            else -> s
+        }
+    }
+
+    /** Next time at which the state changes on its own, for scheduling an alarm. */
+    fun nextBoundary(session: Session): Long? = when (session.mode) {
+        Mode.FOCUS -> session.segmentStart + focusLeftAtSegmentStart(session)
+        Mode.REST -> {
+            val left = restLeftAtSegmentStart(session)
+            when {
+                session.focusComplete -> session.segmentStart + maxOf(0, left)
+                left > 0 && !session.restOverAlerted -> session.segmentStart + left
+                else -> null
+            }
+        }
+        else -> null
+    }
+
+    fun snapshot(session: Session, now: Long): TimerSnapshot {
+        val s = advance(session, now).session
+        val running = now - s.segmentStart
+        val focusLeft = (focusLeftAtSegmentStart(s) - if (s.mode == Mode.FOCUS) running else 0).coerceAtLeast(0)
+        val restLeft = restLeftAtSegmentStart(s) - if (s.mode == Mode.REST) running else 0
+        val block = s.block.coerceAtMost(s.config.blocksPerCycle - 1)
+        return TimerSnapshot(
+            mode = s.mode,
+            pausedFrom = s.pausedFrom,
+            blockNumber = block + 1,
+            totalBlocks = s.config.blocksPerCycle,
+            focusTotalMs = s.config.focusMs,
+            focusLeftMs = focusLeft,
+            restTotalMs = s.config.restBudgetMs(block),
+            restLeftMs = restLeft,
+            isLongRest = s.config.isLongRest(block),
+            endsAt = nextBoundary(s),
+        )
+    }
+
+    // --- internals ---
+
+    private inline fun act(
+        session: Session,
+        now: Long,
+        block: (Session, MutableList<TimerEvent>) -> Session,
+    ): Transition {
+        val advanced = advance(session, now)
+        val events = advanced.events.toMutableList()
+        val changed = block(advanced.session, events)
+        // A switch can land exactly on a boundary (e.g. an undo that completes focus).
+        val settled = advance(changed, now)
+        return Transition(settled.session, events + settled.events)
+    }
+
+    private fun focusLeftAtSegmentStart(s: Session) = (s.config.focusMs - s.focusDoneMs).coerceAtLeast(0)
+
+    private fun restLeftAtSegmentStart(s: Session) = s.config.restBudgetMs(s.block) - s.restUsedMs
+
+    /** Adds the running segment's time to its clock, or to the previous one if it was a mis-tap. */
+    private fun closeSegment(s: Session, at: Long, allowUndo: Boolean): Session {
+        val duration = (at - s.segmentStart).coerceAtLeast(0)
+        val undo = allowUndo && duration < UNDO_WINDOW_MS &&
+            (s.previousMode == Mode.FOCUS || s.previousMode == Mode.REST)
+        return when (if (undo) s.previousMode else s.mode) {
+            Mode.FOCUS -> s.copy(focusDoneMs = s.focusDoneMs + duration)
+            Mode.REST -> s.copy(restUsedMs = s.restUsedMs + duration)
+            else -> s
+        }
+    }
+
+    private fun enter(s: Session, mode: Mode, at: Long) =
+        s.copy(mode = mode, previousMode = s.mode, segmentStart = at, restOverAlerted = false)
+
+    private fun resumeFromPause(s: Session, now: Long) = s.copy(
+        mode = s.pausedFrom ?: Mode.FOCUS,
+        pausedFrom = null,
+        previousMode = null,
+        segmentStart = now,
+        restOverAlerted = false,
+    )
+
+    private fun startBlock(s: Session, at: Long) = s.copy(
+        mode = Mode.FOCUS,
+        focusDoneMs = 0,
+        restUsedMs = 0,
+        segmentStart = at,
+        previousMode = null,
+        pausedFrom = null,
+        restOverAlerted = false,
+    )
+
+    private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
+        val resting = s.copy(
+            mode = Mode.REST,
+            focusDoneMs = s.config.focusMs,
+            segmentStart = at,
+            previousMode = null,
+            restOverAlerted = false,
+        )
+        val budgetLeft = restLeftAtSegmentStart(resting)
+        events += TimerEvent.FocusDone(at, budgetLeft.coerceAtLeast(0))
+        // Rest already spent mid-block: the block is done as soon as focus is.
+        return if (budgetLeft <= 0) finishBlock(resting, at, events) else resting
+    }
+
+    private fun finishBlock(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
+        val next = s.block + 1
+        return if (next >= s.config.blocksPerCycle) {
+            events += TimerEvent.SessionCompleted(at)
+            s.copy(mode = Mode.COMPLETE, block = next, segmentStart = at, previousMode = null, pausedFrom = null)
+        } else {
+            events += TimerEvent.BlockDone(at, next)
+            s.copy(
+                mode = Mode.READY,
+                block = next,
+                focusDoneMs = 0,
+                restUsedMs = 0,
+                segmentStart = at,
+                previousMode = null,
+                pausedFrom = null,
+                restOverAlerted = false,
+            )
+        }
+    }
+}

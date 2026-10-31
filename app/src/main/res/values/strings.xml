@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Concentrato</string>
+    <string name="tile_description">Start focus or mark that you stepped away</string>
+</resources>
