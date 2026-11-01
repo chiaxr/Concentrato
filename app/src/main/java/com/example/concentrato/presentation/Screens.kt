@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -81,9 +83,13 @@ internal fun ListScreen(
 private fun TransformingLazyColumnItemScope.itemModifier(spec: TransformationSpec) =
     Modifier.fillMaxWidth().transformedHeight(this, spec)
 
-internal fun TransformingLazyColumnScope.header(spec: TransformationSpec, text: String) = item {
+internal fun TransformingLazyColumnScope.header(spec: TransformationSpec, text: String, description: String? = null) = item {
     ListHeader(modifier = itemModifier(spec), transformation = SurfaceTransformation(spec)) {
-        Text(text, textAlign = TextAlign.Center)
+        Text(
+            text,
+            textAlign = TextAlign.Center,
+            modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
+        )
     }
 }
 
@@ -141,6 +147,9 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
     LONG_REST("Long rest", "min", (1..60).toList()),
     BLOCKS("Blocks per session", "blocks", (1..8).toList());
 
+    /** "25 min", "4 blocks", "1 block". */
+    fun format(v: Int): String = if (v == 1 && unit == "blocks") "1 block" else "$v $unit"
+
     fun read(c: TimerConfig): Int = when (this) {
         FOCUS -> (c.focusMs / MINUTE_MS).toInt()
         SHORT_REST -> (c.shortRestMs / MINUTE_MS).toInt()
@@ -166,7 +175,7 @@ fun SettingsScreen(state: AppState, viewModel: TimerViewModel, onEdit: (SettingF
             note("Changes apply to your next session")
         }
         SettingField.entries.forEach { field ->
-            actionButton(spec, field.title, "${field.read(c)} ${field.unit}") { onEdit(field) }
+            actionButton(spec, field.title, field.format(field.read(c))) { onEdit(field) }
         }
         item {
             SwitchButton(
@@ -206,7 +215,7 @@ fun SettingPickerScreen(state: AppState, viewModel: TimerViewModel, field: Setti
             ) {
                 Picker(
                     state = pickerState,
-                    contentDescription = { "${values[pickerState.selectedOptionIndex]} ${field.unit}" },
+                    contentDescription = { field.format(values[pickerState.selectedOptionIndex]) },
                     modifier = Modifier.width(72.dp).fillMaxHeight(),
                 ) { index ->
                     Text(values[index].toString(), style = MaterialTheme.typography.numeralMedium)

@@ -19,6 +19,7 @@ import androidx.wear.tiles.timeline
 import androidx.wear.tiles.timelineEntry
 import com.example.concentrato.ConcentratoApp
 import com.example.concentrato.presentation.MainActivity
+import com.example.concentrato.presentation.SettingField
 import com.example.concentrato.timer.Mode
 import com.example.concentrato.timer.TimerEngine
 import com.example.concentrato.timer.formatClock
@@ -50,7 +51,7 @@ class ConcentratoTileService : Material3TileService() {
             val c = state.settings.config
             title = "Concentrato"
             main = formatClock(c.focusMs)
-            detail = "${formatClock(c.shortRestMs)} rest · ${c.blocksPerCycle} blocks"
+            detail = "${formatClock(c.shortRestMs)} rest · ${SettingField.BLOCKS.format(c.blocksPerCycle)}"
             button = "Start"
             command = MainActivity.ACTION_START
         } else {

@@ -2,7 +2,9 @@ package com.example.concentrato.data
 
 import com.example.concentrato.timer.Mode
 import com.example.concentrato.timer.Session
+import com.example.concentrato.timer.Spell
 import com.example.concentrato.timer.TimerConfig
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** JSON encoding for the running session, so it survives process death and reboots. */
@@ -26,6 +28,10 @@ object SessionCodec {
         s.previousMode?.let { put("previous", it.name) }
         s.pausedFrom?.let { put("pausedFrom", it.name) }
         put("restOverAlerted", s.restOverAlerted)
+        // Compact: [block, duration] per spell, with the duration negative for rest.
+        put("timeline", JSONArray(s.timeline.map {
+            JSONArray(listOf(it.block, if (it.mode == Mode.REST) -it.durationMs else it.durationMs))
+        }))
     }.toString()
 
     /** Null for unreadable data, including sessions saved by the earlier one-clock version. */
@@ -49,6 +55,14 @@ object SessionCodec {
             previousMode = if (o.has("previous")) Mode.valueOf(o.getString("previous")) else null,
             pausedFrom = if (o.has("pausedFrom")) Mode.valueOf(o.getString("pausedFrom")) else null,
             restOverAlerted = o.optBoolean("restOverAlerted"),
+            timeline = o.optJSONArray("timeline")?.let { a ->
+                List(a.length()) { i ->
+                    val spell = a.getJSONArray(i)
+                    val block = spell.getInt(0)
+                    val ms = spell.getLong(1)
+                    if (ms < 0) Spell(Mode.REST, -ms, block) else Spell(Mode.FOCUS, ms, block)
+                }
+            }.orEmpty(),
         )
     }.getOrNull()
 }

@@ -67,11 +67,15 @@ import com.example.concentrato.R
 import com.example.concentrato.data.AppState
 import com.example.concentrato.timer.Mode
 import com.example.concentrato.timer.Session
+import com.example.concentrato.timer.Spell
 import com.example.concentrato.timer.TimerEngine
 import com.example.concentrato.timer.formatClock
+import com.example.concentrato.timer.formatDuration
 import com.example.concentrato.timer.formatMinutesCeil
 import kotlinx.coroutines.launch
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Muted rest colour, for the "No rest left" hint. */
 private val RestDim = Color(0xFF6E8F88)
@@ -83,6 +87,10 @@ private val DisabledButton = Color(0xFF2A2D32)
 private val DisabledButtonContent = Color(0xFF6B7078)
 
 private val RingStroke = 3.dp
+private val SessionTrack = Color(0xFF1E2023)
+
+/** The break in the session arc between blocks, and where the start of the session meets now. */
+private val BlockBreak = 5.dp
 private val ButtonLift = 6.dp
 private val PageIndicatorLift = 58.dp
 private val TopInset = 30.dp
@@ -375,7 +383,7 @@ private fun ControlsPage(state: AppState, viewModel: TimerViewModel, onOpenSetti
 
     val title = snap?.let { "Block ${it.blockNumber} of ${it.totalBlocks}" } ?: "Not running"
     val subtitle = when {
-        snap == null -> "${config.blocksPerCycle} blocks per session"
+        snap == null -> "${SettingField.BLOCKS.format(config.blocksPerCycle)} per session"
         snap.isLongRest -> "Long rest after this block"
         else -> "Long rest after block ${snap.totalBlocks}"
     }
@@ -383,27 +391,31 @@ private fun ControlsPage(state: AppState, viewModel: TimerViewModel, onOpenSetti
     val paused = snap?.mode == Mode.PAUSED
     val inFocus = snap?.mode == Mode.FOCUS || (paused && snap.pausedFrom == Mode.FOCUS)
 
-    ListScreen { spec ->
-        header(spec, title)
-        note(subtitle)
-        if (paused) {
-            actionButton(spec, "Resume", icon = R.drawable.ic_play, onClick = viewModel::resume)
-        } else if (running) {
-            actionButton(spec, "Pause", "Not counted as rest", R.drawable.ic_pause, onClick = viewModel::pause)
-        }
-        if (running || paused) {
-            if (snap.focusLeftMs > 0 && inFocus) {
-                actionButton(spec, "Skip to rest", "End this block's focus", R.drawable.ic_skip, onClick = viewModel::skip)
-            } else if (snap.focusLeftMs > 0) {
-                actionButton(spec, "Skip focus", "Finish this block's focus", R.drawable.ic_skip, onClick = viewModel::skip)
-            } else {
-                actionButton(spec, "Skip rest", "Go to the next block", R.drawable.ic_skip, onClick = viewModel::skip)
+    Box(Modifier.fillMaxSize()) {
+        ListScreen { spec ->
+            // The session arc is drawn over the whole page, so its summary is read with the title.
+            header(spec, title, session?.let { "$title. ${sessionSummary(TimerEngine.timeline(it, now))}" })
+            note(subtitle)
+            if (paused) {
+                actionButton(spec, "Resume", icon = R.drawable.ic_play, onClick = viewModel::resume)
+            } else if (running) {
+                actionButton(spec, "Pause", "Not counted as rest", R.drawable.ic_pause, onClick = viewModel::pause)
             }
+            if (running || paused) {
+                if (snap.focusLeftMs > 0 && inFocus) {
+                    actionButton(spec, "Skip to rest", "End this block's focus", R.drawable.ic_skip, onClick = viewModel::skip)
+                } else if (snap.focusLeftMs > 0) {
+                    actionButton(spec, "Skip focus", "Finish this block's focus", R.drawable.ic_skip, onClick = viewModel::skip)
+                } else {
+                    actionButton(spec, "Skip rest", "Go to the next block", R.drawable.ic_skip, onClick = viewModel::skip)
+                }
+            }
+            if (session != null) {
+                actionButton(spec, "End session", "Stop the timer", R.drawable.ic_stop, destructive = true) { confirmEnd = true }
+            }
+            actionButton(spec, "Settings", icon = R.drawable.ic_settings, onClick = onOpenSettings)
         }
-        if (session != null) {
-            actionButton(spec, "End session", "Stop the timer", R.drawable.ic_stop, destructive = true) { confirmEnd = true }
-        }
-        actionButton(spec, "Settings", icon = R.drawable.ic_settings, onClick = onOpenSettings)
+        if (session != null) SessionArc(session, viewModel)
     }
     ConfirmDialog(
         visible = confirmEnd,
@@ -412,6 +424,70 @@ private fun ControlsPage(state: AppState, viewModel: TimerViewModel, onOpenSetti
         onConfirm = viewModel::endSession,
         onDismiss = { confirmEnd = false },
     )
+}
+
+/**
+ * The session so far around the edge: each stretch of focus and rest in its mode's colour, in
+ * order, clockwise from the top. The circle is always the time elapsed so far, so every stretch
+ * gets shorter as the session goes on. Small breaks separate the blocks, and one at the top marks
+ * where the session started.
+ */
+@Composable
+private fun SessionArc(session: Session, viewModel: TimerViewModel) {
+    val now = rememberTimelineNow(viewModel::now, anchor = session.segmentStart, ticking = true)
+    val timeline = TimerEngine.timeline(session, now)
+    val totalMs = timeline.sumOf(Spell::durationMs)
+    val focusColor = MaterialTheme.colorScheme.primary
+    val restColor = MaterialTheme.colorScheme.secondary
+    Canvas(Modifier.fillMaxSize()) {
+        val width = RingStroke.toPx()
+        val topLeft = Offset(width / 2, width / 2)
+        val arcSize = Size(size.width - width, size.height - width)
+        if (totalMs == 0L) {
+            drawArc(SessionTrack, 0f, 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width))
+            return@Canvas
+        }
+        val radius = arcSize.width / 2
+        fun degrees(px: Float) = Math.toDegrees(px / radius.toDouble()).toFloat()
+        val breakAngle = degrees(BlockBreak.toPx())
+        val capAngle = degrees(width / 2)
+        val blocks = timeline.groupBy(Spell::block).values
+        val span = 360f - breakAngle * blocks.size
+        fun colorOf(spell: Spell) = if (spell.mode == Mode.FOCUS) focusColor else restColor
+        fun dot(color: Color, angle: Float) {
+            val rad = Math.toRadians(angle.toDouble())
+            drawCircle(color, width / 2, center + Offset(radius * cos(rad).toFloat(), radius * sin(rad).toFloat()))
+        }
+        // Compose measures angles clockwise from 3 o'clock, so the top is -90°.
+        var angle = -90f + breakAngle / 2
+        for (spells in blocks) {
+            // Each block is one continuous arc with rounded ends. A round end reaches half the
+            // stroke past where it is drawn, so the block's stretches are trimmed by that much at
+            // its two ends and a dot of the end stretch's colour rounds them off.
+            val blockSweep = spells.sumOf(Spell::durationMs) * span / totalMs
+            val inset = minOf(capAngle, blockSweep / 2)
+            val from = angle + inset
+            val to = angle + blockSweep - inset
+            for (spell in spells) {
+                val sweep = span * spell.durationMs / totalMs
+                val start = maxOf(angle, from)
+                val end = minOf(angle + sweep, to)
+                if (end > start) {
+                    drawArc(colorOf(spell), start, end - start, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width))
+                }
+                angle += sweep
+            }
+            dot(colorOf(spells.first()), from)
+            dot(colorOf(spells.last()), to)
+            angle += breakAngle
+        }
+    }
+}
+
+private fun sessionSummary(timeline: List<Spell>): String {
+    val focusMs = timeline.filter { it.mode == Mode.FOCUS }.sumOf(Spell::durationMs)
+    val restMs = timeline.filter { it.mode == Mode.REST }.sumOf(Spell::durationMs)
+    return "So far: ${formatDuration(focusMs)} focus, ${formatDuration(restMs)} rest"
 }
 
 // --- ambient ---

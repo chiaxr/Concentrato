@@ -14,8 +14,9 @@ package com.example.concentrato.timer
  *
  * Every action first calls [advance] so that boundaries that passed while nobody was looking
  * (screen off, process dead) are resolved at the exact time they happened. Actions that do not
- * apply to the current mode return the advanced session unchanged. Nothing is kept once a session
- * ends: there is no history and no per-session statistics.
+ * apply to the current mode return the advanced session unchanged. The session keeps its own
+ * timeline of focus and rest for the controls page, and nothing is kept once it ends: there is no
+ * history across sessions.
  */
 object TimerEngine {
 
@@ -141,6 +142,12 @@ object TimerEngine {
         )
     }
 
+    /** The session's focus and rest so far, including the running segment up to [now]. */
+    fun timeline(session: Session, now: Long): List<Spell> {
+        val s = advance(session, now).session
+        return if (s.mode == Mode.FOCUS || s.mode == Mode.REST) logged(s, s.mode, now).timeline else s.timeline
+    }
+
     // --- internals ---
 
     private inline fun act(
@@ -165,11 +172,30 @@ object TimerEngine {
         val duration = (at - s.segmentStart).coerceAtLeast(0)
         val undo = allowUndo && duration < UNDO_WINDOW_MS &&
             (s.previousMode == Mode.FOCUS || s.previousMode == Mode.REST)
-        return when (if (undo) s.previousMode else s.mode) {
-            Mode.FOCUS -> s.copy(focusDoneMs = s.focusDoneMs + duration)
-            Mode.REST -> s.copy(restUsedMs = s.restUsedMs + duration)
+        val mode = if (undo) s.previousMode else s.mode
+        val logged = logged(s, mode, at)
+        return when (mode) {
+            Mode.FOCUS -> logged.copy(focusDoneMs = s.focusDoneMs + duration)
+            Mode.REST -> logged.copy(restUsedMs = s.restUsedMs + duration)
             else -> s
         }
+    }
+
+    /**
+     * Adds the running segment, up to [at], to the timeline as [mode] time. A spell of the same mode
+     * and block as the last one extends it, which also folds a mis-tapped switch back into the spell
+     * before.
+     */
+    private fun logged(s: Session, mode: Mode?, at: Long): Session {
+        val duration = at - s.segmentStart
+        if (duration <= 0 || (mode != Mode.FOCUS && mode != Mode.REST)) return s
+        val last = s.timeline.lastOrNull()
+        val timeline = if (last?.mode == mode && last.block == s.block) {
+            s.timeline.dropLast(1) + last.copy(durationMs = last.durationMs + duration)
+        } else {
+            s.timeline + Spell(mode, duration, s.block)
+        }
+        return s.copy(timeline = timeline)
     }
 
     private fun enter(s: Session, mode: Mode, at: Long) =
@@ -194,7 +220,7 @@ object TimerEngine {
     )
 
     private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
-        val resting = s.copy(
+        val resting = logged(s, Mode.FOCUS, at).copy(
             mode = Mode.REST,
             focusDoneMs = s.config.focusMs,
             segmentStart = at,
@@ -207,7 +233,8 @@ object TimerEngine {
         return if (budgetLeft <= 0) finishBlock(resting, at, events) else resting
     }
 
-    private fun finishBlock(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
+    private fun finishBlock(session: Session, at: Long, events: MutableList<TimerEvent>): Session {
+        val s = logged(session, session.mode, at)
         val next = s.block + 1
         return if (next >= s.config.blocksPerCycle) {
             events += TimerEvent.SessionCompleted(at)

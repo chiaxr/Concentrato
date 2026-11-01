@@ -68,9 +68,14 @@ data class Session(
     val pausedFrom: Mode? = null,
     /** Set once the "rest used up" alert has fired for the current rest segment. */
     val restOverAlerted: Boolean = false,
+    /** Focus and rest time so far in this session, in order, excluding the running segment. */
+    val timeline: List<Spell> = emptyList(),
 ) {
     val focusComplete get() = focusDoneMs >= config.focusMs
 }
+
+/** A stretch of focus or rest in [block] (0-based). Pauses and waits between blocks are left out. */
+data class Spell(val mode: Mode, val durationMs: Long, val block: Int)
 
 sealed interface TimerEvent {
     val at: Long

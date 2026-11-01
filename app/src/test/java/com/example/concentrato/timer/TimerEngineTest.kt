@@ -229,4 +229,51 @@ class TimerEngineTest {
         assertEquals(s, again.session)
         assertTrue(again.events.isEmpty())
     }
+
+    private fun focus(ms: Long, block: Int = 0) = Spell(Mode.FOCUS, ms, block)
+    private fun rest(ms: Long, block: Int = 0) = Spell(Mode.REST, ms, block)
+
+    @Test
+    fun timelineRecordsFocusAndRestInOrderAcrossBlocks() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session // interrupted
+        s = TimerEngine.toggle(s, at(13.0)).session // back to focus
+        // Focus ends at 28, the 2 min left of rest end at 30, block 2 starts at 31.
+        s = TimerEngine.toggle(s, at(31.0)).session
+        assertEquals(
+            listOf(focus(10.min), rest(3.min), focus(15.min), rest(2.min), focus(4.min, block = 1)),
+            TimerEngine.timeline(s, at(35.0)),
+        )
+    }
+
+    @Test
+    fun timelineLeavesOutPausesAndFoldsInMisTaps() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.pause(s, at(5.0)).session
+        s = TimerEngine.resume(s, at(8.0)).session
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.toggle(s, at(10.0) + 2.sec).session // mis-tap: undone
+        assertEquals(listOf(focus(14.min)), TimerEngine.timeline(s, at(17.0)))
+    }
+
+    @Test
+    fun timelineStopsWhilePausedAndAfterSkips() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.skip(s, at(4.0)).session // to rest with 5 min budget
+        s = TimerEngine.pause(s, at(6.0)).session
+        assertEquals(listOf(focus(4.min), rest(2.min)), TimerEngine.timeline(s, at(50.0)))
+    }
+
+    @Test
+    fun timelineKeepsBlocksApartEvenWhenFocusFollowsFocus() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(1.0)).session
+        s = TimerEngine.toggle(s, at(6.0)).session // the whole 5 min of rest spent mid-block
+        // Focus ends at 30 with no rest left, so the block ends there; block 2 starts at 32.
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(31.0)).session, at(32.0)).session
+        assertEquals(
+            listOf(focus(1.min), rest(5.min), focus(24.min), focus(3.min, block = 1)),
+            TimerEngine.timeline(s, at(35.0)),
+        )
+    }
 }

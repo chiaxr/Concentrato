@@ -60,6 +60,8 @@ On watches with one-handed gestures (the Pixel Watch double pinch), the gesture 
 
 A scrolling list (crown or touch) with the block number ("Block 2 of 4"), when the long rest comes, and only the actions that apply right now: **Pause** or **Resume**, **Skip** (to rest, or past the rest to the next block), **End session** (with confirmation), and **Settings**.
 
+Around the edge, an arc shows the session so far: each stretch of focus (tomato) and rest (teal) in the order it happened. It runs clockwise from the top and always closes the full circle: the circle is the time elapsed so far, so each stretch gets shorter as the session goes on. Small breaks separate the blocks, and one at the top marks where the session started. Pauses and waits between blocks are left out. With TalkBack, the totals are read with the block title ("So far: 42 min focus, 8 min rest").
+
 ### Outside the app
 
 - **Ongoing activity:** while a session runs, a chip on the watch face shows the live countdown (drawn by the system, so the app does not wake up to update it). Its notification has a Switch / Resume / Start button.
@@ -69,7 +71,7 @@ A scrolling list (crown or touch) with the block number ("Block 2 of 4"), when t
 
 ### Privacy
 
-No accounts, no network, no analytics, no history. The only stored data is the settings and the running session, kept on the watch and excluded from cloud backup and device transfer. Ending or finishing a session deletes it.
+No accounts, no network, no analytics, no history. The only stored data is the settings and the running session (including its focus and rest timeline), kept on the watch and excluded from cloud backup and device transfer. Ending or finishing a session deletes it.
 
 ---
 
