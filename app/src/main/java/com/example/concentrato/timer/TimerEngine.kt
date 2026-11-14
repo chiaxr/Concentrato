@@ -9,6 +9,8 @@ package com.example.concentrato.timer
  * - When focus reaches zero, rest starts on its own with whatever budget is left.
  * - When the end-of-block rest runs out the block is done: READY for the next one, or COMPLETE
  *   after the last block of the cycle.
+ * - Switching to focus during the end-of-block rest starts the next block straight away, and the
+ *   rest left over is added to that block's rest budget.
  * - A second switch within [UNDO_WINDOW_MS] undoes the first: that time goes back to the mode the
  *   user came from.
  *
@@ -60,7 +62,8 @@ object TimerEngine {
         when (s.mode) {
             Mode.FOCUS -> if (canToggle(s, now)) enter(closeSegment(s, now, allowUndo = true), Mode.REST, now) else s
             Mode.REST -> if (s.focusComplete) {
-                val finished = finishBlock(s, now, events)
+                val restLeft = restLeftAtSegmentStart(s) - (now - s.segmentStart)
+                val finished = finishBlock(s, now, events, carryMs = restLeft.coerceAtLeast(0))
                 if (finished.mode == Mode.READY) startBlock(finished, now) else finished
             } else {
                 enter(closeSegment(s, now, allowUndo = true), Mode.FOCUS, now)
@@ -135,7 +138,7 @@ object TimerEngine {
             totalBlocks = s.config.blocksPerCycle,
             focusTotalMs = s.config.focusMs,
             focusLeftMs = focusLeft,
-            restTotalMs = s.config.restBudgetMs(block),
+            restTotalMs = if (s.mode == Mode.COMPLETE) s.config.restBudgetMs(block) else s.restBudgetMs,
             restLeftMs = restLeft,
             isLongRest = s.config.isLongRest(block),
             endsAt = nextBoundary(s),
@@ -165,7 +168,7 @@ object TimerEngine {
 
     private fun focusLeftAtSegmentStart(s: Session) = (s.config.focusMs - s.focusDoneMs).coerceAtLeast(0)
 
-    private fun restLeftAtSegmentStart(s: Session) = s.config.restBudgetMs(s.block) - s.restUsedMs
+    private fun restLeftAtSegmentStart(s: Session) = s.restBudgetMs - s.restUsedMs
 
     /** Adds the running segment's time to its clock, or to the previous one if it was a mis-tap. */
     private fun closeSegment(s: Session, at: Long, allowUndo: Boolean): Session {
@@ -233,7 +236,13 @@ object TimerEngine {
         return if (budgetLeft <= 0) finishBlock(resting, at, events) else resting
     }
 
-    private fun finishBlock(session: Session, at: Long, events: MutableList<TimerEvent>): Session {
+    /** Ends the current block. [carryMs] of unused rest is added to the next block's budget. */
+    private fun finishBlock(
+        session: Session,
+        at: Long,
+        events: MutableList<TimerEvent>,
+        carryMs: Long = 0,
+    ): Session {
         val s = logged(session, session.mode, at)
         val next = s.block + 1
         return if (next >= s.config.blocksPerCycle) {
@@ -246,6 +255,7 @@ object TimerEngine {
                 block = next,
                 focusDoneMs = 0,
                 restUsedMs = 0,
+                restCarryMs = carryMs,
                 segmentStart = at,
                 previousMode = null,
                 pausedFrom = null,

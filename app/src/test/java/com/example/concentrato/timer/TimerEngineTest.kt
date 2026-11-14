@@ -101,6 +101,43 @@ class TimerEngineTest {
     }
 
     @Test
+    fun restLeftWhenSwitchingToFocusCarriesIntoTheNextBlock() {
+        var s = TimerEngine.start(config, t0)
+        // Focus ends at 25:00; switch back after 1 min, with 4 of the 5 min rest left.
+        s = TimerEngine.toggle(s, at(26.0)).session
+        val next = TimerEngine.snapshot(s, at(26.0))
+        assertEquals(2, next.blockNumber)
+        assertEquals(9.min, next.restTotalMs)
+        assertEquals(9.min, next.restLeftMs)
+
+        // The carried rest is spendable mid-block and at the end of the block.
+        s = TimerEngine.toggle(s, at(36.0)).session
+        s = TimerEngine.toggle(s, at(38.0)).session
+        assertEquals(7.min, TimerEngine.snapshot(s, at(38.0)).restLeftMs)
+        s = TimerEngine.advance(s, at(53.0)).session
+        assertEquals(Mode.REST, s.mode)
+        assertEquals(at(60.0), TimerEngine.nextBoundary(s))
+
+        // It keeps accumulating: 5 min left at 55:00 goes on top of block 3's 5 min.
+        s = TimerEngine.toggle(s, at(55.0)).session
+        assertEquals(10.min, TimerEngine.snapshot(s, at(55.0)).restLeftMs)
+    }
+
+    @Test
+    fun restThatRunsOutOrIsSkippedDoesNotCarry() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.advance(s, at(30.0)).session
+        s = TimerEngine.toggle(s, at(31.0)).session
+        assertEquals(5.min, TimerEngine.snapshot(s, at(31.0)).restLeftMs)
+
+        s = TimerEngine.advance(s, at(56.0)).session
+        s = TimerEngine.skip(s, at(57.0)).session
+        assertEquals(Mode.READY, s.mode)
+        s = TimerEngine.toggle(s, at(58.0)).session
+        assertEquals(5.min, TimerEngine.snapshot(s, at(58.0)).restLeftMs)
+    }
+
+    @Test
     fun quickSecondSwitchUndoesAMisTap() {
         var s = TimerEngine.start(config, t0)
         s = TimerEngine.toggle(s, at(10.0)).session // to rest

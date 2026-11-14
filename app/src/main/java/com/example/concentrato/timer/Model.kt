@@ -60,6 +60,11 @@ data class Session(
     val focusDoneMs: Long = 0,
     /** Rest time in the current block, excluding the running segment. */
     val restUsedMs: Long = 0,
+    /**
+     * Unused rest carried into the current block, on top of its own budget. Set when the user
+     * switches back to focus during the previous block's end-of-block rest.
+     */
+    val restCarryMs: Long = 0,
     /** Start of the current segment (running focus or rest, pause, or ready). */
     val segmentStart: Long,
     /** Mode of the segment before this one, used to undo a mis-tapped switch. */
@@ -72,6 +77,9 @@ data class Session(
     val timeline: List<Spell> = emptyList(),
 ) {
     val focusComplete get() = focusDoneMs >= config.focusMs
+
+    /** The current block's rest budget, including any rest carried over from the block before. */
+    val restBudgetMs get() = config.restBudgetMs(block) + restCarryMs
 }
 
 /** A stretch of focus or rest in [block] (0-based). Pauses and waits between blocks are left out. */

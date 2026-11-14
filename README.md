@@ -26,7 +26,7 @@ The switch moves between them:
 - **Rest → focus.** Focus resumes from where it stopped.
 - **Rest past the budget** carries on as overtime ("+0:42 over") and alerts once. In focus with no rest left, the switch is greyed out and switching to rest is not allowed.
 - **When focus reaches zero,** rest starts on its own with whatever budget is left. If the budget is already spent, the block ends there.
-- **When that end-of-block rest runs out,** the block is done and the next one waits for you to start it. Switching to focus during the end-of-block rest skips straight to the next block.
+- **When that end-of-block rest runs out,** the block is done and the next one waits for you to start it. Switching to focus during the end-of-block rest skips straight to the next block, and the rest you had left is added to that block's rest budget (it keeps adding up across blocks). Rest that runs out or is skipped does not carry over.
 - **The last block** gets the long rest. After it the session ends and the app returns to the start screen.
 - **Mis-taps:** switching back within 5 seconds undoes a switch, and those seconds go back to the clock you came from (only while rest budget remains).
 - **Pause** freezes both clocks and never counts as rest.
