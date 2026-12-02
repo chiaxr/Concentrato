@@ -10,6 +10,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,9 +40,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -158,6 +167,8 @@ private data class TimerUi(
     val canSwitch: Boolean = true,
     /** A short line under the clock explaining a disabled switch. */
     val hint: String? = null,
+    /** True while focus or rest is running: a long press on the switch pauses. */
+    val canPause: Boolean = false,
 )
 
 /** What the large clock shows; the switch animation runs whenever this changes. */
@@ -215,6 +226,7 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
                 ui = ui,
                 gestureActive = gestureActive && !ambient && ui.canSwitch,
                 onClick = viewModel::toggle,
+                onLongPress = viewModel::pause,
                 // Lifted a little so the button's bottom edge clears the ring.
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ButtonLift),
             )
@@ -249,6 +261,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
                 buttonLabel = if (canSwitch) "Switch to rest" else "No rest left in this block",
                 canSwitch = canSwitch,
                 hint = if (canSwitch) null else "No rest left",
+                canPause = true,
             )
         }
         Mode.REST -> TimerUi(
@@ -262,6 +275,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
             ringFraction = restFraction, ringColor = colors.secondary, trackColor = RestTrack,
             buttonColor = colors.secondary, buttonContentColor = colors.onSecondary,
             buttonIcon = R.drawable.ic_swap, buttonLabel = "Switch to focus",
+            canPause = true,
         )
         Mode.PAUSED -> {
             val wasResting = snap.pausedFrom == Mode.REST
@@ -328,9 +342,16 @@ private fun RemainingRing(fraction: Float, color: Color, track: Color, stroke: D
 /**
  * The one button. It wears the current mode's colour and shows a swap icon. On watches with
  * one-handed gestures (the Pixel Watch pinch) the gesture triggers it too, while this page shows.
+ * While focus or rest is running, a long press pauses instead (even when switching is greyed out).
  */
 @Composable
-private fun SwitchButton(ui: TimerUi, gestureActive: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun SwitchButton(
+    ui: TimerUi,
+    gestureActive: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier,
+) {
     val gesture = rememberOneHandedGestureConfiguration(
         action = OneHandedGestureAction.Primary,
         priority = OneHandedGesturePriority.Clickable,
@@ -349,11 +370,27 @@ private fun SwitchButton(ui: TimerUi, gestureActive: Boolean, onClick: () -> Uni
     } else {
         Modifier
     }
+    val haptics = LocalHapticFeedback.current
+    // The press handler outlives recompositions, so it reads the latest callback through state.
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val longPressModifier = if (ui.canPause) {
+        Modifier
+            .longPress {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnLongPress()
+            }
+            .semantics { onLongClick(label = "Pause") { onLongPress(); true } }
+    } else {
+        Modifier
+    }
     val container by animateColorAsState(ui.buttonColor, label = "button")
     val content by animateColorAsState(ui.buttonContentColor, label = "buttonContent")
     EdgeButton(
         onClick = onClick,
-        modifier = modifier.then(gestureModifier).semantics { contentDescription = ui.buttonLabel },
+        modifier = modifier
+            .then(gestureModifier)
+            .then(longPressModifier)
+            .semantics { contentDescription = ui.buttonLabel },
         buttonSize = EdgeButtonSize.ExtraSmall,
         enabled = ui.canSwitch,
         colors = ButtonDefaults.buttonColors(
@@ -366,6 +403,29 @@ private fun SwitchButton(ui: TimerUi, gestureActive: Boolean, onClick: () -> Uni
     ) {
         OneHandedGestureClickIndicator(gestureConfiguration = gesture, state = indicator) {
             Icon(painterResource(ui.buttonIcon), contentDescription = null, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/**
+ * Calls [onLongPress] when a press is held for the long-press timeout. EdgeButton has no long-click
+ * of its own, so this watches the press ahead of the button (the initial pass) and, once it fires,
+ * consumes the rest of the press so the button doesn't also count it as a tap. A press that lifts,
+ * slides off or turns into a swipe before then is left to the button and the pager.
+ */
+private fun Modifier.longPress(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            waitForUpOrCancellation(PointerEventPass.Initial)
+            true
+        }
+        if (endedEarly == null) {
+            onLongPress()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
         }
     }
 }

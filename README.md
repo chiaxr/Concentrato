@@ -48,7 +48,7 @@ Only what matters while working:
 - The wall-clock time in the curved text at the top.
 - The running clock, large, with its label (FOCUS, REST, REST · OVER, LONG REST, PAUSED). The other clock is hidden. Switching animates the label and time and cross-fades the colours.
 - A thin ring around the edge for the running clock's remaining time. It closes in symmetrically from the top, so the last minutes are a short arc at the bottom.
-- One compact button at the bottom in the current mode's colour (tomato for focus, teal for rest) with a swap icon. It shows a play icon when there is nothing to switch (idle, between blocks, paused) and turns grey when rest is not allowed.
+- One compact button at the bottom in the current mode's colour (tomato for focus, teal for rest) with a swap icon. It shows a play icon when there is nothing to switch (idle, between blocks, paused) and turns grey when rest is not allowed. While focus or rest is running, a long press on it pauses (this works even when it is grey).
 
 The text scales down to fit smaller screens and large font settings.
 
