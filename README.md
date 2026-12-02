@@ -165,6 +165,12 @@ adb install -r app-release.apk
 
 The watch drops the connection when Wireless debugging turns off or the watch sleeps for a long time; reconnect with step 3.
 
+Steps 2 and 3 are scripted. The script finds the watch's IP and ports over mDNS, connects if the watch is already paired, and otherwise waits for **Pair new device** and asks for the code shown on the watch. Pass `--pair` to force pairing.
+
+```bash
+scripts/watch-connect.sh
+```
+
 ### Emulator
 
 Any Wear OS 6 round emulator works. To match the Pixel Watch 5's layout exactly, set the emulator to the watch's screen and text size:
