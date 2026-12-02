@@ -126,7 +126,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### Release build for personal use
 
-The release build is shrunk and optimised by R8 and starts much faster (about 1.4 s cold on a Pixel Watch 5, against about 6 s for debug). For personal sideloading it can be signed with your local debug key, which also lets it install over a debug build without losing data:
+The release build is shrunk and optimised by R8 and starts much faster (about 1.4 s cold on a Pixel Watch 5, against about 6 s for debug). For personal sideloading it can be signed with your local debug key, which also lets it install over a debug build without losing data.
+
+One script does all of it: builds, signs with the debug key, installs on the connected watch (connecting over Wi-Fi first if nothing is connected), compiles the app ahead of time from its baseline profile, and opens it. Pass a serial from `adb devices` to pick another device.
+
+```bash
+scripts/install-release.sh
+```
+
+The steps by hand:
 
 ```bash
 ./gradlew :app:assembleRelease
