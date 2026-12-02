@@ -1,5 +1,7 @@
 # Concentrato
 
+<p align="center"><img src="docs/banner.svg" alt="Concentrato: a focus timer for Wear OS that bends around interruptions" width="100%"></p>
+
 A focus timer for Wear OS that bends around interruptions. Each block of work has a **focus clock** and a **rest budget**, and one button switches between them. If you get pulled away mid-block, switch to rest: focus stops where it was, and the time comes out of that block's rest instead of being lost.
 
 Standalone (no phone app), works offline, and keeps nothing once a session ends.
