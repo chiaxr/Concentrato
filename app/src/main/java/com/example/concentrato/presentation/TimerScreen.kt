@@ -132,7 +132,9 @@ fun HomeScreen(state: AppState, viewModel: TimerViewModel, onOpenSettings: () ->
             )
         },
     ) {
-        HorizontalPager(state = pagerState) { page ->
+        // Both pages stay composed, so a swipe only moves them instead of building the incoming
+        // page (scaffold, list, arcs) during the first frames of the gesture.
+        HorizontalPager(state = pagerState, beyondViewportPageCount = 1) { page ->
             AnimatedPage(pageIndex = page, pagerState = pagerState) {
                 if (page == 0) {
                     TimerPage(state, viewModel, gestureActive = pagerState.currentPage == 0)
@@ -159,14 +161,22 @@ private data class TimerUi(
     val ringFraction: Float,
     val ringColor: Color,
     val trackColor: Color,
-    val buttonColor: Color,
-    val buttonContentColor: Color,
-    @param:DrawableRes val buttonIcon: Int,
-    val buttonLabel: String,
-    /** False in focus once the block's rest is spent: the switch is greyed out. */
-    val canSwitch: Boolean = true,
+    val button: SwitchUi,
     /** A short line under the clock explaining a disabled switch. */
     val hint: String? = null,
+)
+
+/**
+ * How the switch looks and what it allows. Kept apart from the clock texts, which change every
+ * second, so the button only recomposes when one of these changes.
+ */
+private data class SwitchUi(
+    val color: Color,
+    val contentColor: Color,
+    @param:DrawableRes val icon: Int,
+    val label: String,
+    /** False in focus once the block's rest is spent: the switch is greyed out. */
+    val canSwitch: Boolean = true,
     /** True while focus or rest is running: a long press on the switch pauses. */
     val canPause: Boolean = false,
 )
@@ -180,6 +190,9 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
     val now = rememberTimelineNow(viewModel::now, anchor = session?.segmentStart ?: 0, ticking = session != null)
     val ui = timerUi(state, session, now)
     val ambient = LocalAmbient.current.isAmbient
+    // Stable callbacks, so the switch can skip the once-a-second recomposition.
+    val onToggle = remember(viewModel) { { viewModel.toggle() } }
+    val onPause = remember(viewModel) { { viewModel.pause() } }
 
     // The wall clock is the system time text at the top of the screen.
     ScreenScaffold(timeText = if (ambient) NoTimeText else null) { _ ->
@@ -223,10 +236,10 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
             val ringColor by animateColorAsState(ui.ringColor, label = "ring")
             val trackColor by animateColorAsState(ui.trackColor, label = "track")
             SwitchButton(
-                ui = ui,
-                gestureActive = gestureActive && !ambient && ui.canSwitch,
-                onClick = viewModel::toggle,
-                onLongPress = viewModel::pause,
+                ui = ui.button,
+                gestureActive = gestureActive && !ambient && ui.button.canSwitch,
+                onClick = onToggle,
+                onLongPress = onPause,
                 // Lifted a little so the button's bottom edge clears the ring.
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ButtonLift),
             )
@@ -256,12 +269,13 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
                 label = "FOCUS", labelColor = colors.primary, big = Running.FOCUS,
                 focusText = focusText, restText = restText,
                 ringFraction = focusFraction, ringColor = colors.primary, trackColor = FocusTrack,
-                buttonColor = colors.primary, buttonContentColor = colors.onPrimary,
-                buttonIcon = R.drawable.ic_swap,
-                buttonLabel = if (canSwitch) "Switch to rest" else "No rest left in this block",
-                canSwitch = canSwitch,
+                button = SwitchUi(
+                    colors.primary, colors.onPrimary, R.drawable.ic_swap,
+                    label = if (canSwitch) "Switch to rest" else "No rest left in this block",
+                    canSwitch = canSwitch,
+                    canPause = true,
+                ),
                 hint = if (canSwitch) null else "No rest left",
-                canPause = true,
             )
         }
         Mode.REST -> TimerUi(
@@ -273,9 +287,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
             labelColor = colors.secondary, big = Running.REST,
             focusText = focusText, restText = restText,
             ringFraction = restFraction, ringColor = colors.secondary, trackColor = RestTrack,
-            buttonColor = colors.secondary, buttonContentColor = colors.onSecondary,
-            buttonIcon = R.drawable.ic_swap, buttonLabel = "Switch to focus",
-            canPause = true,
+            button = SwitchUi(colors.secondary, colors.onSecondary, R.drawable.ic_swap, "Switch to focus", canPause = true),
         )
         Mode.PAUSED -> {
             val wasResting = snap.pausedFrom == Mode.REST
@@ -285,8 +297,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
                 focusText = focusText, restText = restText,
                 ringFraction = if (wasResting) restFraction else focusFraction,
                 ringColor = colors.onSurfaceVariant, trackColor = PausedTrack,
-                buttonColor = colors.onSurfaceVariant, buttonContentColor = colors.surfaceContainer,
-                buttonIcon = R.drawable.ic_play, buttonLabel = "Resume",
+                button = SwitchUi(colors.onSurfaceVariant, colors.surfaceContainer, R.drawable.ic_play, "Resume"),
             )
         }
         // Idle or between blocks: the next block's full clocks and a start button.
@@ -295,8 +306,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
             labelColor = colors.primary, big = Running.FOCUS,
             focusText = focusText, restText = restText,
             ringFraction = 0f, ringColor = colors.primary, trackColor = FocusTrack,
-            buttonColor = colors.primary, buttonContentColor = colors.onPrimary,
-            buttonIcon = R.drawable.ic_play, buttonLabel = "Start focus",
+            button = SwitchUi(colors.primary, colors.onPrimary, R.drawable.ic_play, "Start focus"),
         )
     }
 }
@@ -346,7 +356,7 @@ private fun RemainingRing(fraction: Float, color: Color, track: Color, stroke: D
  */
 @Composable
 private fun SwitchButton(
-    ui: TimerUi,
+    ui: SwitchUi,
     gestureActive: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
@@ -359,38 +369,50 @@ private fun SwitchButton(
     val indicator = remember { OneHandedGestureClickIndicatorState() }
     val interactionSource = remember { MutableInteractionSource() }
     val scope = rememberCoroutineScope()
+    // The gesture becomes available again every time the timer page swipes back into view (the
+    // page stays composed), and the pinch hint animates for a couple of seconds. Show it once per
+    // visit to the screen, and again whenever switching becomes allowed after being greyed out.
+    var hinted by remember(ui.canSwitch) { mutableStateOf(false) }
     val gestureModifier = if (gestureActive) {
         Modifier.oneHandedGesture(
             gestureConfiguration = gesture,
-            onGestureLabel = ui.buttonLabel,
+            onGestureLabel = ui.label,
             interactionSource = interactionSource,
-            onGestureAvailable = { scope.launch { indicator.showIndicator() } },
+            onGestureAvailable = {
+                if (!hinted) {
+                    hinted = true
+                    scope.launch { indicator.showIndicator() }
+                }
+            },
             onGesture = { onClick() },
         )
     } else {
         Modifier
     }
     val haptics = LocalHapticFeedback.current
-    // The press handler outlives recompositions, so it reads the latest callback through state.
+    // Remembered, because pointerInput restarts its handler (dropping a press in progress) whenever
+    // it gets a new lambda. The handler reads the latest callback through state instead.
     val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val longPressModifier = if (ui.canPause) {
-        Modifier
-            .longPress {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                currentOnLongPress()
-            }
-            .semantics { onLongClick(label = "Pause") { onLongPress(); true } }
-    } else {
-        Modifier
+    val longPressModifier = remember(ui.canPause, haptics) {
+        if (ui.canPause) {
+            Modifier
+                .longPress {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnLongPress()
+                }
+                .semantics { onLongClick(label = "Pause") { currentOnLongPress(); true } }
+        } else {
+            Modifier
+        }
     }
-    val container by animateColorAsState(ui.buttonColor, label = "button")
-    val content by animateColorAsState(ui.buttonContentColor, label = "buttonContent")
+    val container by animateColorAsState(ui.color, label = "button")
+    val content by animateColorAsState(ui.contentColor, label = "buttonContent")
     EdgeButton(
         onClick = onClick,
         modifier = modifier
             .then(gestureModifier)
             .then(longPressModifier)
-            .semantics { contentDescription = ui.buttonLabel },
+            .semantics { contentDescription = ui.label },
         buttonSize = EdgeButtonSize.ExtraSmall,
         enabled = ui.canSwitch,
         colors = ButtonDefaults.buttonColors(
@@ -402,7 +424,7 @@ private fun SwitchButton(
         interactionSource = interactionSource,
     ) {
         OneHandedGestureClickIndicator(gestureConfiguration = gesture, state = indicator) {
-            Icon(painterResource(ui.buttonIcon), contentDescription = null, modifier = Modifier.size(24.dp))
+            Icon(painterResource(ui.icon), contentDescription = null, modifier = Modifier.size(24.dp))
         }
     }
 }
