@@ -81,12 +81,14 @@ class ActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             TOGGLE -> toggle()
             RESUME -> resume()
+            SKIP -> skip()
         }
     }
 
     companion object {
         const val TOGGLE = "com.example.concentrato.TOGGLE"
         const val RESUME = "com.example.concentrato.RESUME"
+        const val SKIP = "com.example.concentrato.SKIP"
 
         fun pendingIntent(context: Context, command: String): PendingIntent = PendingIntent.getBroadcast(
             context,

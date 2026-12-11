@@ -75,6 +75,7 @@ import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGesture
 import com.example.concentrato.R
 import com.example.concentrato.data.AppState
 import com.example.concentrato.timer.Mode
+import com.example.concentrato.timer.REST_PROMPT_MS
 import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.Spell
 import com.example.concentrato.timer.TimerEngine
@@ -289,6 +290,20 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
             ringFraction = restFraction, ringColor = colors.secondary, trackColor = RestTrack,
             button = SwitchUi(colors.secondary, colors.onSecondary, R.drawable.ic_swap, "Switch to focus", canPause = true),
         )
+        // Focus is done: the block's rest is offered, and the next block starts if it isn't taken.
+        Mode.REST_PROMPT -> {
+            val promptLeft = (snap.endsAt ?: now) - now
+            val next = if (snap.blockNumber < snap.totalBlocks) "Focus" else "Ends"
+            TimerUi(
+                label = if (snap.isLongRest) "LONG REST?" else "REST?",
+                labelColor = colors.secondary, big = Running.REST,
+                focusText = focusText, restText = restText,
+                ringFraction = promptLeft.toFloat() / REST_PROMPT_MS,
+                ringColor = colors.secondary, trackColor = RestTrack,
+                button = SwitchUi(colors.secondary, colors.onSecondary, R.drawable.ic_play, "Start rest"),
+                hint = "$next in ${formatClock(promptLeft, roundUp = true)}",
+            )
+        }
         Mode.PAUSED -> {
             val wasResting = snap.pausedFrom == Mode.REST
             TimerUi(
@@ -471,6 +486,7 @@ private fun ControlsPage(state: AppState, viewModel: TimerViewModel, onOpenSetti
     }
     val running = snap?.mode == Mode.FOCUS || snap?.mode == Mode.REST
     val paused = snap?.mode == Mode.PAUSED
+    val prompting = snap?.mode == Mode.REST_PROMPT
     val inFocus = snap?.mode == Mode.FOCUS || (paused && snap.pausedFrom == Mode.FOCUS)
 
     Box(Modifier.fillMaxSize()) {
@@ -478,7 +494,14 @@ private fun ControlsPage(state: AppState, viewModel: TimerViewModel, onOpenSetti
             // The session arc is drawn over the whole page, so its summary is read with the title.
             header(spec, title, session?.let { "$title. ${sessionSummary(TimerEngine.timeline(it, now))}" })
             note(subtitle)
-            if (paused) {
+            if (prompting) {
+                actionButton(spec, "Start rest", icon = R.drawable.ic_play, onClick = viewModel::toggle)
+                if (snap.blockNumber < snap.totalBlocks) {
+                    actionButton(spec, "Keep focusing", "Save the rest for later", R.drawable.ic_skip, onClick = viewModel::skip)
+                } else {
+                    actionButton(spec, "Skip rest", "Finish the session", R.drawable.ic_skip, onClick = viewModel::skip)
+                }
+            } else if (paused) {
                 actionButton(spec, "Resume", icon = R.drawable.ic_play, onClick = viewModel::resume)
             } else if (running) {
                 actionButton(spec, "Pause", "Not counted as rest", R.drawable.ic_pause, onClick = viewModel::pause)
@@ -579,6 +602,11 @@ private fun sessionSummary(timeline: List<Spell>): String {
 fun AmbientTimer(session: Session, viewModel: TimerViewModel) {
     val now = rememberTimelineNow(viewModel::now, anchor = session.segmentStart, ticking = false)
     val s = TimerEngine.snapshot(session, now)
+    val footer = when {
+        s.mode == Mode.REST_PROMPT -> if (s.blockNumber < s.totalBlocks) "Next block soon" else "Session ends soon"
+        s.endsAt != null -> "until ${viewModel.timeOfDay(s.endsAt)}"
+        else -> null
+    }
     val (label, big) = when (s.mode) {
         Mode.FOCUS -> "Focus" to formatMinutesCeil(s.focusLeftMs)
         Mode.REST -> if (s.restLeftMs >= 0) {
@@ -587,14 +615,15 @@ fun AmbientTimer(session: Session, viewModel: TimerViewModel) {
             "Rest · over" to "${-s.restLeftMs / 60_000} min over"
         }
         Mode.PAUSED -> "Paused" to formatMinutesCeil(s.focusLeftMs)
+        Mode.REST_PROMPT -> "Focus done" to "Start rest?"
         else -> "Ready" to "Block ${s.blockNumber}/${s.totalBlocks}"
     }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFFBDBDBD))
             Text(big, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            if (s.endsAt != null) {
-                Text("until ${viewModel.timeOfDay(s.endsAt)}", style = MaterialTheme.typography.bodySmall, color = Color(0xFFBDBDBD))
+            if (footer != null) {
+                Text(footer, style = MaterialTheme.typography.bodySmall, color = Color(0xFFBDBDBD))
             }
         }
     }

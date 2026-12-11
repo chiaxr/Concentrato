@@ -18,8 +18,10 @@ class TimerEffects(private val context: Context, private val clock: SessionClock
         Notifications.updateOngoing(context, clock, session, now)
         if (alertEvents.isNotEmpty()) {
             Notifications.postAlert(context, session, alertEvents, state.settings.alertVibrate, now)
-        } else if (session?.mode in setOf(Mode.FOCUS, Mode.PAUSED, null)) {
-            // The user has moved on; a lingering "rest over" alert would be stale.
+        } else if (session?.mode in setOf(Mode.FOCUS, Mode.PAUSED, null) ||
+            (session?.mode == Mode.REST && session.focusComplete)
+        ) {
+            // The user has moved on; a lingering "rest over" or "start rest?" alert would be stale.
             Notifications.cancelAlert(context)
         }
         TileService.getUpdater(context).requestUpdate(ConcentratoTileService::class.java)

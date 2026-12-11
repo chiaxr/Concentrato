@@ -76,6 +76,12 @@ class ConcentratoTileService : Material3TileService() {
                     detail = if (snap.focusLeftMs > 0) "Focus $focusLeft left" else "Block $block"
                     button = "Focus"; command = MainActivity.ACTION_TOGGLE
                 }
+                Mode.REST_PROMPT -> {
+                    title = "Focus done"; main = "Rest $restLeft?"
+                    detail = if (snap.blockNumber < snap.totalBlocks) "Next block at ${clockAt(snap.endsAt)}"
+                    else "Session ends at ${clockAt(snap.endsAt)}"
+                    button = "Rest"; command = MainActivity.ACTION_TOGGLE
+                }
                 Mode.PAUSED -> {
                     title = "Paused"; main = focusLeft
                     detail = "Rest $restLeft"

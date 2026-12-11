@@ -6,7 +6,10 @@ package com.example.concentrato.timer
  *
  * - Switching to rest mid-block freezes focus and spends rest budget. Past the budget, rest runs
  *   into overtime (negative rest left) and an alert fires once.
- * - When focus reaches zero, rest starts on its own with whatever budget is left.
+ * - When focus reaches zero, the rest left is offered (REST_PROMPT) rather than started. The switch
+ *   starts it; with no answer within [REST_PROMPT_MS] the next block starts on its own and the
+ *   rest is added to its budget (after the last block, the session completes instead). With no
+ *   rest left the block simply ends.
  * - When the end-of-block rest runs out the block is done: READY for the next one, or COMPLETE
  *   after the last block of the cycle.
  * - Switching to focus during the end-of-block rest starts the next block straight away, and the
@@ -36,6 +39,11 @@ object TimerEngine {
                     if (now < end) break
                     focusDone(s, end, events)
                 }
+                Mode.REST_PROMPT -> {
+                    val end = s.segmentStart + REST_PROMPT_MS
+                    if (now < end) break
+                    skipRestToNextBlock(s, end, events, announce = true)
+                }
                 Mode.REST -> {
                     val budgetLeft = restLeftAtSegmentStart(s)
                     val end = s.segmentStart + budgetLeft
@@ -55,8 +63,9 @@ object TimerEngine {
     }
 
     /**
-     * The one-button action: focus ⇄ rest. During the end-of-block rest it starts the next block;
-     * while READY it starts the block; while PAUSED it resumes.
+     * The one-button action: focus ⇄ rest. At the rest prompt it starts the rest; during the
+     * end-of-block rest it starts the next block; while READY it starts the block; while PAUSED it
+     * resumes.
      */
     fun toggle(session: Session, now: Long): Transition = act(session, now) { s, events ->
         when (s.mode) {
@@ -68,6 +77,7 @@ object TimerEngine {
             } else {
                 enter(closeSegment(s, now, allowUndo = true), Mode.FOCUS, now)
             }
+            Mode.REST_PROMPT -> s.copy(mode = Mode.REST, segmentStart = now, previousMode = null, restOverAlerted = false)
             Mode.READY -> startBlock(s, now)
             Mode.PAUSED -> resumeFromPause(s, now)
             Mode.COMPLETE -> s
@@ -95,7 +105,11 @@ object TimerEngine {
         if (s.mode != Mode.PAUSED) s else resumeFromPause(s, now)
     }
 
-    /** Skips the rest of the current focus (going to rest) or the rest of the block's rest. */
+    /**
+     * Skips the rest of the current focus (going to rest) or the rest of the block's rest. At the
+     * rest prompt it does what the prompt does when it runs out: the next block starts now and
+     * keeps the rest.
+     */
     fun skip(session: Session, now: Long): Transition = act(session, now) { s, events ->
         val running = if (s.mode == Mode.PAUSED) s.copy(mode = s.pausedFrom ?: Mode.FOCUS, segmentStart = now) else s
         when (running.mode) {
@@ -107,6 +121,7 @@ object TimerEngine {
                 val resting = enter(closed, Mode.REST, now).copy(previousMode = null)
                 if (restLeftAtSegmentStart(resting) <= 0) finishBlock(resting, now, events) else resting
             }
+            Mode.REST_PROMPT -> skipRestToNextBlock(running, now, events, announce = false)
             else -> s
         }
     }
@@ -114,6 +129,7 @@ object TimerEngine {
     /** Next time at which the state changes on its own, for scheduling an alarm. */
     fun nextBoundary(session: Session): Long? = when (session.mode) {
         Mode.FOCUS -> session.segmentStart + focusLeftAtSegmentStart(session)
+        Mode.REST_PROMPT -> session.segmentStart + REST_PROMPT_MS
         Mode.REST -> {
             val left = restLeftAtSegmentStart(session)
             when {
@@ -223,25 +239,47 @@ object TimerEngine {
     )
 
     private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
-        val resting = logged(s, Mode.FOCUS, at).copy(
-            mode = Mode.REST,
+        val prompting = logged(s, Mode.FOCUS, at).copy(
+            mode = Mode.REST_PROMPT,
             focusDoneMs = s.config.focusMs,
             segmentStart = at,
             previousMode = null,
             restOverAlerted = false,
         )
-        val budgetLeft = restLeftAtSegmentStart(resting)
+        val budgetLeft = restLeftAtSegmentStart(prompting)
         events += TimerEvent.FocusDone(at, budgetLeft.coerceAtLeast(0))
         // Rest already spent mid-block: the block is done as soon as focus is.
-        return if (budgetLeft <= 0) finishBlock(resting, at, events) else resting
+        return if (budgetLeft <= 0) finishBlock(prompting, at, events) else prompting
     }
 
-    /** Ends the current block. [carryMs] of unused rest is added to the next block's budget. */
+    /**
+     * Leaves the rest prompt without resting: the next block starts at [at] with the rest left
+     * added to its budget, or the session completes after the last block. With [announce] (the
+     * prompt ran out on its own) a [TimerEvent.NextBlockStarted] is reported.
+     */
+    private fun skipRestToNextBlock(
+        s: Session,
+        at: Long,
+        events: MutableList<TimerEvent>,
+        announce: Boolean,
+    ): Session {
+        val carry = restLeftAtSegmentStart(s).coerceAtLeast(0)
+        val finished = finishBlock(s, at, events, carryMs = carry, announceReady = false)
+        if (finished.mode != Mode.READY) return finished
+        if (announce) events += TimerEvent.NextBlockStarted(at, finished.block, carry)
+        return startBlock(finished, at)
+    }
+
+    /**
+     * Ends the current block. [carryMs] of unused rest is added to the next block's budget. With
+     * [announceReady] off, the caller starts the next block itself and no BlockDone is reported.
+     */
     private fun finishBlock(
         session: Session,
         at: Long,
         events: MutableList<TimerEvent>,
         carryMs: Long = 0,
+        announceReady: Boolean = true,
     ): Session {
         val s = logged(session, session.mode, at)
         val next = s.block + 1
@@ -249,7 +287,7 @@ object TimerEngine {
             events += TimerEvent.SessionCompleted(at)
             s.copy(mode = Mode.COMPLETE, block = next, segmentStart = at, previousMode = null, pausedFrom = null)
         } else {
-            events += TimerEvent.BlockDone(at, next)
+            if (announceReady) events += TimerEvent.BlockDone(at, next)
             s.copy(
                 mode = Mode.READY,
                 block = next,

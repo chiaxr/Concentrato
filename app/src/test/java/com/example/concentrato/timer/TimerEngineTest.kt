@@ -35,18 +35,69 @@ class TimerEngineTest {
         assertEquals(15.min, back.focusLeftMs)
         assertEquals(2.min, back.restLeftMs)
 
-        // Focus ends 15 min later and the remaining 2 min of rest start on their own.
+        // Focus ends 15 min later and the remaining 2 min of rest are offered.
         val t = TimerEngine.advance(s, at(28.0))
-        assertEquals(Mode.REST, t.session.mode)
+        assertEquals(Mode.REST_PROMPT, t.session.mode)
         assertEquals(at(28.0), t.session.segmentStart)
         assertEquals(2.min, (t.events.single() as TimerEvent.FocusDone).restLeftMs)
         assertEquals(2.min, TimerEngine.snapshot(t.session, at(28.0)).restLeftMs)
     }
 
     @Test
+    fun focusDoneOffersRestInsteadOfStartingIt() {
+        var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        assertEquals(Mode.REST_PROMPT, s.mode)
+        assertEquals(at(25.0) + REST_PROMPT_MS, TimerEngine.nextBoundary(s))
+        // Rest does not run while the prompt waits.
+        val waiting = TimerEngine.snapshot(s, at(25.0) + 20.sec)
+        assertEquals(5.min, waiting.restLeftMs)
+        assertEquals(0L, waiting.focusLeftMs)
+        assertTrue(TimerEngine.canToggle(s, at(25.0) + 20.sec))
+
+        // The switch starts the full rest from that moment.
+        s = TimerEngine.toggle(s, at(25.0) + 20.sec).session
+        assertEquals(Mode.REST, s.mode)
+        assertEquals(at(30.0) + 20.sec, TimerEngine.nextBoundary(s))
+    }
+
+    @Test
+    fun unansweredPromptStartsTheNextBlockAndSavesTheRest() {
+        val s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        val t = TimerEngine.advance(s, at(27.0))
+        val started = at(25.0) + REST_PROMPT_MS
+        assertEquals(TimerEvent.NextBlockStarted(started, 1, 5.min), t.events.single())
+        assertEquals(Mode.FOCUS, t.session.mode)
+        assertEquals(1, t.session.block)
+        assertEquals(started, t.session.segmentStart)
+        val snap = TimerEngine.snapshot(t.session, at(27.0))
+        assertEquals(25.min - (at(27.0) - started), snap.focusLeftMs)
+        assertEquals(10.min, snap.restLeftMs)
+    }
+
+    @Test
+    fun skipAtThePromptStartsTheNextBlockNowAndSavesTheRest() {
+        var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        val t = TimerEngine.skip(s, at(25.0) + 10.sec)
+        s = t.session
+        assertTrue(t.events.none { it is TimerEvent.NextBlockStarted || it is TimerEvent.BlockDone })
+        assertEquals(Mode.FOCUS, s.mode)
+        assertEquals(1, s.block)
+        assertEquals(10.min, TimerEngine.snapshot(s, at(26.0)).restLeftMs)
+    }
+
+    @Test
+    fun promptWaitIsNeitherFocusNorRest() {
+        var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        assertEquals(listOf(focus(25.min)), TimerEngine.timeline(s, at(25.0) + 20.sec))
+        s = TimerEngine.toggle(s, at(25.0) + 20.sec).session
+        assertEquals(listOf(focus(25.min), rest(1.min)), TimerEngine.timeline(s, at(26.0) + 20.sec))
+    }
+
+    @Test
     fun endOfBlockRestFinishesTheBlock() {
         var s = TimerEngine.start(config, t0)
         s = TimerEngine.advance(s, at(25.0)).session
+        s = TimerEngine.toggle(s, at(25.0)).session
         assertEquals(Mode.REST, s.mode)
         val t = TimerEngine.advance(s, at(30.0))
         assertEquals(Mode.READY, t.session.mode)
@@ -93,7 +144,7 @@ class TimerEngineTest {
     @Test
     fun switchingDuringEndOfBlockRestStartsTheNextBlock() {
         var s = TimerEngine.start(config, t0)
-        s = TimerEngine.advance(s, at(26.0)).session
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(25.0)).session, at(25.0)).session
         val t = TimerEngine.toggle(s, at(27.0))
         assertEquals(Mode.FOCUS, t.session.mode)
         assertEquals(1, t.session.block)
@@ -103,7 +154,8 @@ class TimerEngineTest {
     @Test
     fun restLeftWhenSwitchingToFocusCarriesIntoTheNextBlock() {
         var s = TimerEngine.start(config, t0)
-        // Focus ends at 25:00; switch back after 1 min, with 4 of the 5 min rest left.
+        // Focus ends at 25:00 and rest starts; switch back after 1 min, with 4 of the 5 min left.
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(25.0)).session, at(25.0)).session
         s = TimerEngine.toggle(s, at(26.0)).session
         val next = TimerEngine.snapshot(s, at(26.0))
         assertEquals(2, next.blockNumber)
@@ -115,7 +167,8 @@ class TimerEngineTest {
         s = TimerEngine.toggle(s, at(38.0)).session
         assertEquals(7.min, TimerEngine.snapshot(s, at(38.0)).restLeftMs)
         s = TimerEngine.advance(s, at(53.0)).session
-        assertEquals(Mode.REST, s.mode)
+        assertEquals(Mode.REST_PROMPT, s.mode)
+        s = TimerEngine.toggle(s, at(53.0)).session
         assertEquals(at(60.0), TimerEngine.nextBoundary(s))
 
         // It keeps accumulating: 5 min left at 55:00 goes on top of block 3's 5 min.
@@ -126,11 +179,12 @@ class TimerEngineTest {
     @Test
     fun restThatRunsOutOrIsSkippedDoesNotCarry() {
         var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(25.0)).session, at(25.0)).session
         s = TimerEngine.advance(s, at(30.0)).session
         s = TimerEngine.toggle(s, at(31.0)).session
         assertEquals(5.min, TimerEngine.snapshot(s, at(31.0)).restLeftMs)
 
-        s = TimerEngine.advance(s, at(56.0)).session
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(56.0)).session, at(56.0)).session
         s = TimerEngine.skip(s, at(57.0)).session
         assertEquals(Mode.READY, s.mode)
         s = TimerEngine.toggle(s, at(58.0)).session
@@ -224,7 +278,9 @@ class TimerEngineTest {
         var s = TimerEngine.start(config, t0)
         var now = t0
         repeat(3) {
-            now += 30.min
+            now += 25.min
+            s = TimerEngine.toggle(TimerEngine.advance(s, now).session, now).session // start rest
+            now += 5.min
             s = TimerEngine.advance(s, now).session
             assertEquals(Mode.READY, s.mode)
             s = TimerEngine.toggle(s, now).session
@@ -233,6 +289,7 @@ class TimerEngineTest {
         now += 25.min
         s = TimerEngine.advance(s, now).session
         assertEquals(15.min, TimerEngine.snapshot(s, now).restLeftMs)
+        s = TimerEngine.toggle(s, now).session
         val done = TimerEngine.advance(s, now + 15.min)
         assertEquals(Mode.COMPLETE, done.session.mode)
         assertTrue(done.events.last() is TimerEvent.SessionCompleted)
@@ -240,12 +297,30 @@ class TimerEngineTest {
     }
 
     @Test
+    fun unansweredPromptAfterTheLastBlockCompletesTheSession() {
+        val s = TimerEngine.advance(TimerEngine.start(config.copy(blocksPerCycle = 1), t0), at(25.0)).session
+        assertEquals(Mode.REST_PROMPT, s.mode)
+        assertTrue(TimerEngine.snapshot(s, at(25.0)).isLongRest)
+        val t = TimerEngine.advance(s, at(26.0))
+        assertEquals(Mode.COMPLETE, t.session.mode)
+        assertEquals(TimerEvent.SessionCompleted(at(25.0) + REST_PROMPT_MS), t.events.single())
+    }
+
+    @Test
     fun advanceResolvesSeveralBoundariesAtOnce() {
         // e.g. the process was dead across focus end and rest end.
-        val t = TimerEngine.advance(TimerEngine.start(config, t0), at(45.0))
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(25.0)).session, at(25.0)).session
+        val t = TimerEngine.advance(s, at(45.0))
         assertEquals(Mode.READY, t.session.mode)
         assertEquals(at(30.0), t.session.segmentStart)
-        assertEquals(2, t.events.size)
+        assertEquals(1, t.events.size)
+
+        // Focus end, the unanswered prompt and the next block's focus end, all while away.
+        val away = TimerEngine.advance(TimerEngine.start(config, t0), at(50.75))
+        assertEquals(Mode.REST_PROMPT, away.session.mode)
+        assertEquals(1, away.session.block)
+        assertEquals(3, away.events.size)
     }
 
     @Test
@@ -275,7 +350,8 @@ class TimerEngineTest {
         var s = TimerEngine.start(config, t0)
         s = TimerEngine.toggle(s, at(10.0)).session // interrupted
         s = TimerEngine.toggle(s, at(13.0)).session // back to focus
-        // Focus ends at 28, the 2 min left of rest end at 30, block 2 starts at 31.
+        // Focus ends at 28 and rest is taken, the 2 min left end at 30, block 2 starts at 31.
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(28.0)).session, at(28.0)).session
         s = TimerEngine.toggle(s, at(31.0)).session
         assertEquals(
             listOf(focus(10.min), rest(3.min), focus(15.min), rest(2.min), focus(4.min, block = 1)),

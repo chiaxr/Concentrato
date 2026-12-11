@@ -13,6 +13,7 @@ import com.example.concentrato.R
 import com.example.concentrato.data.SessionClock
 import com.example.concentrato.presentation.MainActivity
 import com.example.concentrato.timer.Mode
+import com.example.concentrato.timer.REST_PROMPT_MS
 import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.TimerEngine
 import com.example.concentrato.timer.TimerEvent
@@ -109,6 +110,19 @@ object Notifications {
                         .build()
                 }
             }
+            Mode.REST_PROMPT -> {
+                val end = snap.endsAt ?: now
+                val rest = formatClock(snap.restLeftMs, roundUp = true)
+                builder.setContentTitle("Focus done · start $rest ${restName(snap.isLongRest)}?")
+                    .setContentText(if (snap.blockNumber < snap.totalBlocks) "Next block starts in" else "Session ends in")
+                    .countdownTo(clock.toWallClock(end))
+                    .addAction(action(context, R.drawable.ic_swap, "Start rest", ActionReceiver.TOGGLE))
+                    .addAction(action(context, R.drawable.ic_skip, skipRestLabel(snap.blockNumber, snap.totalBlocks), ActionReceiver.SKIP))
+                status = Status.Builder()
+                    .addTemplate("Rest? #t#")
+                    .addPart("t", Status.TimerPart(clock.toElapsedRealtime(end)))
+                    .build()
+            }
             Mode.PAUSED -> {
                 builder.setContentTitle("Paused · block $block")
                     .setContentText("Focus $focusLeft · rest ${restText(snap.restLeftMs)}")
@@ -139,16 +153,24 @@ object Notifications {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         val stale = now - event.at > STALE_AFTER_MS
-        val channel = if (vibrate && !stale) CHANNEL_ALERTS else CHANNEL_ALERTS_SILENT
+        // The next block starting on its own follows a prompt the user let pass, so it stays quiet.
+        val quiet = stale || event is TimerEvent.NextBlockStarted
+        val channel = if (vibrate && !quiet) CHANNEL_ALERTS else CHANNEL_ALERTS_SILENT
+        val total = session?.config?.blocksPerCycle ?: 0
 
         val (title, text) = when (event) {
-            is TimerEvent.FocusDone -> "Focus done" to "Rest ${formatClock(event.restLeftMs, roundUp = true)}"
+            is TimerEvent.FocusDone -> if (session?.mode == Mode.REST_PROMPT) {
+                val rest = "${formatClock(event.restLeftMs, roundUp = true)} ${restName(session.config.isLongRest(session.block))}"
+                val then = if (session.block + 1 < total) "next block starts" else "session ends"
+                "Focus done" to "Start $rest? Otherwise the $then in ${REST_PROMPT_MS / 1000} s"
+            } else {
+                "Focus done" to "No rest left in this block"
+            }
             is TimerEvent.RestUsedUp ->
                 "Rest time used up" to "${formatClock(event.focusLeftMs, roundUp = true)} focus left in this block"
-            is TimerEvent.BlockDone -> {
-                val total = session?.config?.blocksPerCycle ?: 0
-                "Rest over" to "Ready for block ${event.nextBlock + 1}/$total"
-            }
+            is TimerEvent.BlockDone -> "Rest over" to "Ready for block ${event.nextBlock + 1}/$total"
+            is TimerEvent.NextBlockStarted -> "Block ${event.block + 1}/$total started" to
+                "${formatClock(event.restCarriedMs, roundUp = true)} rest saved for later"
             is TimerEvent.SessionCompleted -> "All blocks done" to "Start again whenever you're ready"
         }
         val builder = NotificationCompat.Builder(context, channel)
@@ -158,7 +180,13 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(context))
+        if (event is TimerEvent.FocusDone && session?.mode == Mode.REST_PROMPT) {
+            builder.setTimeoutAfter(REST_PROMPT_MS)
+        }
         when (session?.mode) {
+            Mode.REST_PROMPT -> builder
+                .addAction(action(context, R.drawable.ic_swap, "Start rest", ActionReceiver.TOGGLE))
+                .addAction(action(context, R.drawable.ic_skip, skipRestLabel(session.block + 1, total), ActionReceiver.SKIP))
             Mode.READY -> builder.addAction(action(context, R.drawable.ic_play, "Start focus", ActionReceiver.TOGGLE))
             Mode.REST -> if (event is TimerEvent.RestUsedUp) {
                 builder.addAction(action(context, R.drawable.ic_swap, "Switch to focus", ActionReceiver.TOGGLE))
@@ -169,6 +197,12 @@ object Notifications {
     }
 
     fun cancelAlert(context: Context) = NotificationManagerCompat.from(context).cancel(ID_ALERT)
+
+    private fun restName(long: Boolean) = if (long) "long rest" else "rest"
+
+    /** At the rest prompt, declining rest starts the next block, or ends the session after the last. */
+    private fun skipRestLabel(blockNumber: Int, totalBlocks: Int) =
+        if (blockNumber < totalBlocks) "Keep focusing" else "End session"
 
     private fun restText(restLeftMs: Long) =
         if (restLeftMs >= 0) formatClock(restLeftMs, roundUp = true) else "+${formatClock(-restLeftMs)} over"

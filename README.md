@@ -27,13 +27,13 @@ The switch moves between them:
 - **Focus → rest, mid-block.** Focus freezes and rest starts spending the block's budget. This replaces a separate "stepped away" mode: being interrupted *is* taking rest early.
 - **Rest → focus.** Focus resumes from where it stopped.
 - **Rest past the budget** carries on as overtime ("+0:42 over") and alerts once. In focus with no rest left, the switch is greyed out and switching to rest is not allowed.
-- **When focus reaches zero,** rest starts on its own with whatever budget is left. If the budget is already spent, the block ends there.
+- **When focus reaches zero,** the watch buzzes and offers the rest that is left ("REST?") instead of starting it. Tap to start it. With no answer within 30 seconds, the next block's focus starts on its own and the rest is saved: it is added to that block's rest budget. After the last block, an unanswered prompt ends the session. If the budget is already spent, the block ends there.
 - **When that end-of-block rest runs out,** the block is done and the next one waits for you to start it. Switching to focus during the end-of-block rest skips straight to the next block, and the rest you had left is added to that block's rest budget (it keeps adding up across blocks). Rest that runs out or is skipped does not carry over.
 - **The last block** gets the long rest. After it the session ends and the app returns to the start screen.
 - **Mis-taps:** switching back within 5 seconds undoes a switch, and those seconds go back to the clock you came from (only while rest budget remains).
 - **Pause** freezes both clocks and never counts as rest.
 
-Example with the defaults: focus for 10 minutes, get interrupted for 3, switch back. Focus still has 15:00 left and the block's rest drops from 5:00 to 2:00. When focus finishes, the remaining 2 minutes of rest start automatically.
+Example with the defaults: focus for 10 minutes, get interrupted for 3, switch back. Focus still has 15:00 left and the block's rest drops from 5:00 to 2:00. When focus finishes, the remaining 2 minutes of rest are offered; ignore the prompt and they move to the next block instead.
 
 ### Settings
 
@@ -48,7 +48,7 @@ Focus (5–90 min), short rest (1–30 min), long rest (1–60 min), blocks per 
 Only what matters while working:
 
 - The wall-clock time in the curved text at the top.
-- The running clock, large, with its label (FOCUS, REST, REST · OVER, LONG REST, PAUSED). The other clock is hidden. Switching animates the label and time and cross-fades the colours.
+- The running clock, large, with its label (FOCUS, REST, REST · OVER, LONG REST, PAUSED, or REST? while rest is offered, with a "Focus in 0:27" countdown under it). The other clock is hidden. Switching animates the label and time and cross-fades the colours.
 - A thin ring around the edge for the running clock's remaining time. It closes in symmetrically from the top, so the last minutes are a short arc at the bottom.
 - One compact button at the bottom in the current mode's colour (tomato for focus, teal for rest) with a swap icon. It shows a play icon when there is nothing to switch (idle, between blocks, paused) and turns grey when rest is not allowed. While focus or rest is running, a long press on it pauses (this works even when it is grey).
 
@@ -60,14 +60,14 @@ On watches with one-handed gestures (the Pixel Watch double pinch), the gesture 
 
 ### Second screen (swipe left)
 
-A scrolling list (crown or touch) with the block number ("Block 2 of 4"), when the long rest comes, and only the actions that apply right now: **Pause** or **Resume**, **Skip** (to rest, or past the rest to the next block), **End session** (with confirmation), and **Settings**.
+A scrolling list (crown or touch) with the block number ("Block 2 of 4"), when the long rest comes, and only the actions that apply right now: **Pause** or **Resume**, **Skip** (to rest, or past the rest to the next block), **Start rest** or **Keep focusing** while rest is offered, **End session** (with confirmation), and **Settings**.
 
 Around the edge, an arc shows the session so far: each stretch of focus (tomato) and rest (teal) in the order it happened. It runs clockwise from the top and always closes the full circle: the circle is the time elapsed so far, so each stretch gets shorter as the session goes on. Small breaks separate the blocks, and one at the top marks where the session started. Pauses and waits between blocks are left out. With TalkBack, the totals are read with the block title ("So far: 42 min focus, 8 min rest").
 
 ### Outside the app
 
 - **Ongoing activity:** while a session runs, a chip on the watch face shows the live countdown (drawn by the system, so the app does not wake up to update it). Its notification has a Switch / Resume / Start button.
-- **Alerts:** a vibrating notification when focus ends, when the block's rest runs out, when a mid-block rest goes over budget, and when all blocks are done. Alerts for boundaries that passed long ago (for example, while the watch was off) are posted silently. Alerts are categorised as alarms, so Do Not Disturb lets them through only if it allows alarms.
+- **Alerts:** a vibrating notification when focus ends (with **Start rest** and **Keep focusing** buttons; a quiet one follows if the next block starts on its own), when the block's rest runs out, when a mid-block rest goes over budget, and when all blocks are done. Alerts for boundaries that passed long ago (for example, while the watch was off) are posted silently. Alerts are categorised as alarms, so Do Not Disturb lets them through only if it allows alarms.
 - **Tile:** shows the current mode with an end time ("until 10:32") rather than a ticking countdown, and a button that does the same as the main switch (or starts / resumes). When rest is not allowed, the button opens the app instead.
 - **Always-on display:** a low-power face with minutes left and the end time, no filled areas.
 
