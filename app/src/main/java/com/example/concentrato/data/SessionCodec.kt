@@ -19,6 +19,7 @@ object SessionCodec {
             put("shortRest", s.config.shortRestMs)
             put("longRest", s.config.longRestMs)
             put("blocks", s.config.blocksPerCycle)
+            put("restPrompt", s.config.restPromptMs)
         })
         put("mode", s.mode.name)
         put("block", s.block)
@@ -47,6 +48,7 @@ object SessionCodec {
                 shortRestMs = c.getLong("shortRest"),
                 longRestMs = c.getLong("longRest"),
                 blocksPerCycle = c.getInt("blocks"),
+                restPromptMs = c.optLong("restPrompt", TimerConfig.Classic.restPromptMs),
             ),
             mode = Mode.valueOf(o.getString("mode")),
             block = o.getInt("block"),

@@ -145,16 +145,28 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
     FOCUS("Focus", "min", (5..90).toList()),
     SHORT_REST("Short rest", "min", (1..30).toList()),
     LONG_REST("Long rest", "min", (1..60).toList()),
-    BLOCKS("Blocks per session", "blocks", (1..8).toList());
+    BLOCKS("Blocks per session", "blocks", (1..8).toList()),
 
-    /** "25 min", "4 blocks", "1 block". */
-    fun format(v: Int): String = if (v == 1 && unit == "blocks") "1 block" else "$v $unit"
+    /** Seconds to answer "start rest?" when focus ends; 0 starts rest on its own. */
+    REST_PROMPT("Rest prompt", "s", listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120));
+
+    /** "25 min", "4 blocks", "1 block", "30 s, then next block", "Off: rest starts by itself". */
+    fun format(v: Int): String = when {
+        this == REST_PROMPT -> if (v == 0) "Off: rest starts by itself" else "$v s, then next block"
+        v == 1 && unit == "blocks" -> "1 block"
+        else -> "$v $unit"
+    }
+
+    /** The number in the picker, and the unit beside it (none for "Off"). */
+    fun pickerText(v: Int): String = if (this == REST_PROMPT && v == 0) "Off" else v.toString()
+    fun pickerUnit(v: Int): String = if (this == REST_PROMPT && v == 0) "" else unit
 
     fun read(c: TimerConfig): Int = when (this) {
         FOCUS -> (c.focusMs / MINUTE_MS).toInt()
         SHORT_REST -> (c.shortRestMs / MINUTE_MS).toInt()
         LONG_REST -> (c.longRestMs / MINUTE_MS).toInt()
         BLOCKS -> c.blocksPerCycle
+        REST_PROMPT -> (c.restPromptMs / 1000).toInt()
     }
 
     fun write(c: TimerConfig, v: Int): TimerConfig = when (this) {
@@ -162,6 +174,7 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
         SHORT_REST -> c.copy(shortRestMs = v * MINUTE_MS)
         LONG_REST -> c.copy(longRestMs = v * MINUTE_MS)
         BLOCKS -> c.copy(blocksPerCycle = v)
+        REST_PROMPT -> c.copy(restPromptMs = v * 1000L)
     }
 }
 
@@ -188,7 +201,10 @@ fun SettingsScreen(state: AppState, viewModel: TimerViewModel, onEdit: (SettingF
             )
         }
         actionButton(spec, "Classic Pomodoro", "25 / 5 / 15 min × 4") {
-            viewModel.updateSettings { AppSettings(TimerConfig.Classic, it.alertVibrate) }
+            // Only the durations: the rest prompt is a preference about how blocks hand over.
+            viewModel.updateSettings {
+                AppSettings(TimerConfig.Classic.copy(restPromptMs = it.config.restPromptMs), it.alertVibrate)
+            }
         }
         note("Rest you take mid-block comes out of that block's rest. Nothing is recorded once a session ends.")
     }
@@ -216,12 +232,13 @@ fun SettingPickerScreen(state: AppState, viewModel: TimerViewModel, field: Setti
                 Picker(
                     state = pickerState,
                     contentDescription = { field.format(values[pickerState.selectedOptionIndex]) },
-                    modifier = Modifier.width(72.dp).fillMaxHeight(),
+                    // Three characters ("120", "Off") need a little more room than two.
+                    modifier = Modifier.width(if (values.any { field.pickerText(it).length > 2 }) 96.dp else 72.dp).fillMaxHeight(),
                 ) { index ->
-                    Text(values[index].toString(), style = MaterialTheme.typography.numeralMedium)
+                    Text(field.pickerText(values[index]), style = MaterialTheme.typography.numeralMedium)
                 }
                 Text(
-                    field.unit,
+                    field.pickerUnit(values[pickerState.selectedOptionIndex]),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp),

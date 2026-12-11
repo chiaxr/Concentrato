@@ -75,7 +75,6 @@ import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGesture
 import com.example.concentrato.R
 import com.example.concentrato.data.AppState
 import com.example.concentrato.timer.Mode
-import com.example.concentrato.timer.REST_PROMPT_MS
 import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.Spell
 import com.example.concentrato.timer.TimerEngine
@@ -298,7 +297,7 @@ private fun timerUi(state: AppState, session: Session?, now: Long): TimerUi {
                 label = if (snap.isLongRest) "LONG REST?" else "REST?",
                 labelColor = colors.secondary, big = Running.REST,
                 focusText = focusText, restText = restText,
-                ringFraction = promptLeft.toFloat() / REST_PROMPT_MS,
+                ringFraction = promptLeft.toFloat() / session.config.restPromptMs,
                 ringColor = colors.secondary, trackColor = RestTrack,
                 button = SwitchUi(colors.secondary, colors.onSecondary, R.drawable.ic_play, "Start rest"),
                 hint = "$next in ${formatClock(promptLeft, roundUp = true)}",

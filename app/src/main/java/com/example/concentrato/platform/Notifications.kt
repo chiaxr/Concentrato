@@ -13,7 +13,6 @@ import com.example.concentrato.R
 import com.example.concentrato.data.SessionClock
 import com.example.concentrato.presentation.MainActivity
 import com.example.concentrato.timer.Mode
-import com.example.concentrato.timer.REST_PROMPT_MS
 import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.TimerEngine
 import com.example.concentrato.timer.TimerEvent
@@ -162,9 +161,10 @@ object Notifications {
             is TimerEvent.FocusDone -> if (session?.mode == Mode.REST_PROMPT) {
                 val rest = "${formatClock(event.restLeftMs, roundUp = true)} ${restName(session.config.isLongRest(session.block))}"
                 val then = if (session.block + 1 < total) "next block starts" else "session ends"
-                "Focus done" to "Start $rest? Otherwise the $then in ${REST_PROMPT_MS / 1000} s"
+                "Focus done" to "Start $rest? Otherwise the $then in ${session.config.restPromptMs / 1000} s"
             } else {
-                "Focus done" to "No rest left in this block"
+                // The prompt is off, so rest has already started.
+                "Focus done" to "Rest ${formatClock(event.restLeftMs, roundUp = true)}"
             }
             is TimerEvent.RestUsedUp ->
                 "Rest time used up" to "${formatClock(event.focusLeftMs, roundUp = true)} focus left in this block"
@@ -181,7 +181,7 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(context))
         if (event is TimerEvent.FocusDone && session?.mode == Mode.REST_PROMPT) {
-            builder.setTimeoutAfter(REST_PROMPT_MS)
+            builder.setTimeoutAfter(session.config.restPromptMs)
         }
         when (session?.mode) {
             Mode.REST_PROMPT -> builder

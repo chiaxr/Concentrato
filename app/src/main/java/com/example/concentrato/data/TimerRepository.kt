@@ -176,6 +176,7 @@ class TimerRepository(context: Context) {
                 shortRestMs = p[KEY_SHORT_REST] ?: d.shortRestMs,
                 longRestMs = p[KEY_LONG_REST] ?: d.longRestMs,
                 blocksPerCycle = p[KEY_BLOCKS] ?: d.blocksPerCycle,
+                restPromptMs = p[KEY_REST_PROMPT] ?: d.restPromptMs,
             ),
             alertVibrate = p[KEY_VIBRATE] ?: true,
         )
@@ -186,6 +187,7 @@ class TimerRepository(context: Context) {
         p[KEY_SHORT_REST] = s.config.shortRestMs
         p[KEY_LONG_REST] = s.config.longRestMs
         p[KEY_BLOCKS] = s.config.blocksPerCycle
+        p[KEY_REST_PROMPT] = s.config.restPromptMs
         p[KEY_VIBRATE] = s.alertVibrate
     }
 
@@ -199,6 +201,7 @@ class TimerRepository(context: Context) {
         val KEY_SHORT_REST = longPreferencesKey("short_rest_ms")
         val KEY_LONG_REST = longPreferencesKey("long_rest_ms")
         val KEY_BLOCKS = intPreferencesKey("blocks_per_cycle")
+        val KEY_REST_PROMPT = longPreferencesKey("rest_prompt_ms")
         val KEY_VIBRATE = booleanPreferencesKey("alert_vibrate")
     }
 }

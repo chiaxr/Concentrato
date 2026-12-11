@@ -27,7 +27,7 @@ The switch moves between them:
 - **Focus → rest, mid-block.** Focus freezes and rest starts spending the block's budget. This replaces a separate "stepped away" mode: being interrupted *is* taking rest early.
 - **Rest → focus.** Focus resumes from where it stopped.
 - **Rest past the budget** carries on as overtime ("+0:42 over") and alerts once. In focus with no rest left, the switch is greyed out and switching to rest is not allowed.
-- **When focus reaches zero,** the watch buzzes and offers the rest that is left ("REST?") instead of starting it. Tap to start it. With no answer within 30 seconds, the next block's focus starts on its own and the rest is saved: it is added to that block's rest budget. After the last block, an unanswered prompt ends the session. If the budget is already spent, the block ends there.
+- **When focus reaches zero,** the watch buzzes and offers the rest that is left ("REST?") instead of starting it. Tap to start it. With no answer within the rest prompt time (30 seconds by default), the next block's focus starts on its own and the rest is saved: it is added to that block's rest budget. After the last block, an unanswered prompt ends the session. With the rest prompt set to Off, rest starts on its own instead. If the budget is already spent, the block ends there.
 - **When that end-of-block rest runs out,** the block is done and the next one waits for you to start it. Switching to focus during the end-of-block rest skips straight to the next block, and the rest you had left is added to that block's rest budget (it keeps adding up across blocks). Rest that runs out or is skipped does not carry over.
 - **The last block** gets the long rest. After it the session ends and the app returns to the start screen.
 - **Mis-taps:** switching back within 5 seconds undoes a switch, and those seconds go back to the clock you came from (only while rest budget remains).
@@ -37,7 +37,7 @@ Example with the defaults: focus for 10 minutes, get interrupted for 3, switch b
 
 ### Settings
 
-Focus (5–90 min), short rest (1–30 min), long rest (1–60 min), blocks per session (1–8), and alert vibration. A "Classic Pomodoro" shortcut restores 25 / 5 / 15 × 4. Changes apply from the next session; a running session keeps the durations it started with.
+Focus (5–90 min), short rest (1–30 min), long rest (1–60 min), blocks per session (1–8), the rest prompt (Off, or 5–120 s to answer before the next block starts), and alert vibration. A "Classic Pomodoro" shortcut restores 25 / 5 / 15 × 4 and leaves the rest prompt as it is. Changes apply from the next session; a running session keeps the durations it started with.
 
 ---
 

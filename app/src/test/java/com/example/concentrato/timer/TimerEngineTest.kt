@@ -47,7 +47,7 @@ class TimerEngineTest {
     fun focusDoneOffersRestInsteadOfStartingIt() {
         var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
         assertEquals(Mode.REST_PROMPT, s.mode)
-        assertEquals(at(25.0) + REST_PROMPT_MS, TimerEngine.nextBoundary(s))
+        assertEquals(at(25.0) + config.restPromptMs, TimerEngine.nextBoundary(s))
         // Rest does not run while the prompt waits.
         val waiting = TimerEngine.snapshot(s, at(25.0) + 20.sec)
         assertEquals(5.min, waiting.restLeftMs)
@@ -64,7 +64,7 @@ class TimerEngineTest {
     fun unansweredPromptStartsTheNextBlockAndSavesTheRest() {
         val s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
         val t = TimerEngine.advance(s, at(27.0))
-        val started = at(25.0) + REST_PROMPT_MS
+        val started = at(25.0) + config.restPromptMs
         assertEquals(TimerEvent.NextBlockStarted(started, 1, 5.min), t.events.single())
         assertEquals(Mode.FOCUS, t.session.mode)
         assertEquals(1, t.session.block)
@@ -303,7 +303,27 @@ class TimerEngineTest {
         assertTrue(TimerEngine.snapshot(s, at(25.0)).isLongRest)
         val t = TimerEngine.advance(s, at(26.0))
         assertEquals(Mode.COMPLETE, t.session.mode)
-        assertEquals(TimerEvent.SessionCompleted(at(25.0) + REST_PROMPT_MS), t.events.single())
+        assertEquals(TimerEvent.SessionCompleted(at(25.0) + config.restPromptMs), t.events.single())
+    }
+
+    @Test
+    fun promptLengthComesFromTheConfig() {
+        val s = TimerEngine.advance(TimerEngine.start(config.copy(restPromptMs = 90.sec), t0), at(25.0)).session
+        assertEquals(at(25.0) + 90.sec, TimerEngine.nextBoundary(s))
+        assertEquals(Mode.REST_PROMPT, TimerEngine.advance(s, at(25.0) + 60.sec).session.mode)
+        assertEquals(Mode.FOCUS, TimerEngine.advance(s, at(25.0) + 90.sec).session.mode)
+    }
+
+    @Test
+    fun promptOff_restStartsOnItsOwn() {
+        var s = TimerEngine.start(config.copy(restPromptMs = 0), t0)
+        val t = TimerEngine.advance(s, at(25.0))
+        s = t.session
+        assertEquals(Mode.REST, s.mode)
+        assertEquals(at(25.0), s.segmentStart)
+        assertEquals(TimerEvent.FocusDone(at(25.0), 5.min), t.events.single())
+        assertEquals(at(30.0), TimerEngine.nextBoundary(s))
+        assertEquals(Mode.READY, TimerEngine.advance(s, at(30.0)).session.mode)
     }
 
     @Test

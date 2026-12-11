@@ -7,9 +7,10 @@ package com.example.concentrato.timer
  * - Switching to rest mid-block freezes focus and spends rest budget. Past the budget, rest runs
  *   into overtime (negative rest left) and an alert fires once.
  * - When focus reaches zero, the rest left is offered (REST_PROMPT) rather than started. The switch
- *   starts it; with no answer within [REST_PROMPT_MS] the next block starts on its own and the
- *   rest is added to its budget (after the last block, the session completes instead). With no
- *   rest left the block simply ends.
+ *   starts it; with no answer within [TimerConfig.restPromptMs] the next block starts on its own
+ *   and the rest is added to its budget (after the last block, the session completes instead).
+ *   With the prompt set to zero, rest starts on its own instead. With no rest left the block
+ *   simply ends.
  * - When the end-of-block rest runs out the block is done: READY for the next one, or COMPLETE
  *   after the last block of the cycle.
  * - Switching to focus during the end-of-block rest starts the next block straight away, and the
@@ -40,7 +41,7 @@ object TimerEngine {
                     focusDone(s, end, events)
                 }
                 Mode.REST_PROMPT -> {
-                    val end = s.segmentStart + REST_PROMPT_MS
+                    val end = s.segmentStart + s.config.restPromptMs
                     if (now < end) break
                     skipRestToNextBlock(s, end, events, announce = true)
                 }
@@ -129,7 +130,7 @@ object TimerEngine {
     /** Next time at which the state changes on its own, for scheduling an alarm. */
     fun nextBoundary(session: Session): Long? = when (session.mode) {
         Mode.FOCUS -> session.segmentStart + focusLeftAtSegmentStart(session)
-        Mode.REST_PROMPT -> session.segmentStart + REST_PROMPT_MS
+        Mode.REST_PROMPT -> session.segmentStart + session.config.restPromptMs
         Mode.REST -> {
             val left = restLeftAtSegmentStart(session)
             when {
@@ -240,7 +241,7 @@ object TimerEngine {
 
     private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
         val prompting = logged(s, Mode.FOCUS, at).copy(
-            mode = Mode.REST_PROMPT,
+            mode = if (s.config.restPromptMs > 0) Mode.REST_PROMPT else Mode.REST,
             focusDoneMs = s.config.focusMs,
             segmentStart = at,
             previousMode = null,

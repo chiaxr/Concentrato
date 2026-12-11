@@ -11,15 +11,17 @@ const val MINUTE_MS = 60_000L
 /** Switching back within this long after a switch treats the first switch as a mis-tap. */
 const val UNDO_WINDOW_MS = 5_000L
 
-/** How long the "start rest?" prompt at the end of focus waits before the next block starts. */
-const val REST_PROMPT_MS = 30_000L
-
 /** Durations for a session. A copy is frozen into each session when it starts. */
 data class TimerConfig(
     val focusMs: Long = 25 * MINUTE_MS,
     val shortRestMs: Long = 5 * MINUTE_MS,
     val longRestMs: Long = 15 * MINUTE_MS,
     val blocksPerCycle: Int = 4,
+    /**
+     * How long the "start rest?" prompt at the end of focus waits before the next block starts.
+     * Zero turns the prompt off: rest starts on its own when focus is done.
+     */
+    val restPromptMs: Long = 30_000L,
 ) {
     fun isLongRest(block: Int) = block + 1 >= blocksPerCycle
 
@@ -40,7 +42,8 @@ enum class Mode {
 
     /**
      * Focus is done and the block's rest is offered. The user starts it; with no answer within
-     * [REST_PROMPT_MS] the next block starts and the rest is saved for it. Not counted as either.
+     * [TimerConfig.restPromptMs] the next block starts and the rest is saved for it. Not counted
+     * as either.
      */
     REST_PROMPT,
 
@@ -98,7 +101,7 @@ data class Spell(val mode: Mode, val durationMs: Long, val block: Int)
 sealed interface TimerEvent {
     val at: Long
 
-    /** Focus reached zero; rest is offered with [restLeftMs] of budget. */
+    /** Focus reached zero; rest is offered (or started, with the prompt off) with [restLeftMs] of budget. */
     data class FocusDone(override val at: Long, val restLeftMs: Long) : TimerEvent
 
     /** The rest budget ran out during a mid-block break; [focusLeftMs] of focus remain. */
