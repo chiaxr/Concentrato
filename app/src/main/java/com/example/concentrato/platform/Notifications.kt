@@ -17,6 +17,7 @@ import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.TimerEngine
 import com.example.concentrato.timer.TimerEvent
 import com.example.concentrato.timer.formatClock
+import com.example.concentrato.timer.formatDuration
 
 /**
  * The ongoing notification (shown as an Ongoing Activity chip on the watch face and in recents)
@@ -168,6 +169,9 @@ object Notifications {
             }
             is TimerEvent.RestUsedUp ->
                 "Rest time used up" to "${formatClock(event.focusLeftMs, roundUp = true)} focus left in this block"
+            is TimerEvent.RestOverReminder ->
+                "${formatDuration(event.overMs)} over your rest" to
+                    "Switch back: ${formatClock(event.focusLeftMs, roundUp = true)} focus left in this block"
             is TimerEvent.BlockDone -> "Rest over" to "Ready for block ${event.nextBlock + 1}/$total"
             is TimerEvent.NextBlockStarted -> "Block ${event.block + 1}/$total started" to
                 "${formatClock(event.restCarriedMs, roundUp = true)} rest saved for later"
@@ -188,7 +192,7 @@ object Notifications {
                 .addAction(action(context, R.drawable.ic_swap, "Start rest", ActionReceiver.TOGGLE))
                 .addAction(action(context, R.drawable.ic_skip, skipRestLabel(session.block + 1, total), ActionReceiver.SKIP))
             Mode.READY -> builder.addAction(action(context, R.drawable.ic_play, "Start focus", ActionReceiver.TOGGLE))
-            Mode.REST -> if (event is TimerEvent.RestUsedUp) {
+            Mode.REST -> if (event is TimerEvent.RestUsedUp || event is TimerEvent.RestOverReminder) {
                 builder.addAction(action(context, R.drawable.ic_swap, "Switch to focus", ActionReceiver.TOGGLE))
             }
             else -> Unit

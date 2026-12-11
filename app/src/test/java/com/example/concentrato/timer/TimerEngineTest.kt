@@ -114,20 +114,99 @@ class TimerEngineTest {
     }
 
     @Test
-    fun restPastTheBudgetGoesIntoOvertimeAndAlertsOnce() {
+    fun restPastTheBudgetGoesIntoOvertimeAndAlerts() {
         var s = TimerEngine.start(config, t0)
         s = TimerEngine.toggle(s, at(10.0)).session
         assertEquals(at(15.0), TimerEngine.nextBoundary(s))
 
-        val t = TimerEngine.advance(s, at(16.0))
+        val t = TimerEngine.advance(s, at(15.5))
         assertEquals(Mode.REST, t.session.mode)
         assertEquals(TimerEvent.RestUsedUp(at(15.0), 15.min), t.events.single())
-        assertNull(TimerEngine.nextBoundary(t.session))
-        assertTrue(TimerEngine.advance(t.session, at(30.0)).events.isEmpty())
 
         val snap = TimerEngine.snapshot(t.session, at(17.0))
         assertEquals((-2).min, snap.restLeftMs)
         assertEquals(15.min, snap.focusLeftMs)
+        assertNull(snap.endsAt) // reminders are not an end time
+    }
+
+    @Test
+    fun overtimeRemindsEveryMinuteUntilSwitchingBack() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.advance(s, at(15.0)).session // rest used up
+        assertEquals(at(16.0), TimerEngine.nextBoundary(s))
+
+        var t = TimerEngine.advance(s, at(16.0))
+        assertEquals(TimerEvent.RestOverReminder(at(16.0), 1.min, 15.min), t.events.single())
+        assertEquals(at(17.0), TimerEngine.nextBoundary(t.session))
+        t = TimerEngine.advance(t.session, at(17.5))
+        assertEquals(TimerEvent.RestOverReminder(at(17.0), 2.min, 15.min), t.events.single())
+
+        // Back to focus: no more reminders.
+        s = TimerEngine.toggle(t.session, at(17.5)).session
+        assertEquals(Mode.FOCUS, s.mode)
+        assertEquals(at(32.5), TimerEngine.nextBoundary(s))
+    }
+
+    @Test
+    fun overtimeRemindersMissedWhileAwayCollapseIntoOne() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        val t = TimerEngine.advance(s, at(25.5))
+        assertEquals(TimerEvent.RestOverReminder(at(25.0), 10.min, 15.min), t.events.single())
+        assertEquals(at(26.0), TimerEngine.nextBoundary(t.session))
+        assertTrue(TimerEngine.advance(t.session, at(25.9)).events.isEmpty())
+    }
+
+    @Test
+    fun pauseStopsOvertimeRemindersAndResumingPicksThemUpWithoutRepeats() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.advance(s, at(16.5)).session // used up at 15, reminder at 16
+        s = TimerEngine.pause(s, at(16.5)).session
+        assertNull(TimerEngine.nextBoundary(s))
+
+        // 1:30 over when paused: the next reminder is at 2:00 over, 30 s after resuming.
+        s = TimerEngine.resume(s, at(40.0)).session
+        assertEquals(at(40.5), TimerEngine.nextBoundary(s))
+        val t = TimerEngine.advance(s, at(40.5))
+        assertEquals(TimerEvent.RestOverReminder(at(40.5), 2.min, 15.min), t.events.single())
+    }
+
+    @Test
+    fun overtimeReminderIntervalComesFromTheConfig() {
+        var s = TimerEngine.start(config.copy(restOverReminderMs = 3.min), t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.advance(s, at(15.0)).session
+        assertEquals(at(18.0), TimerEngine.nextBoundary(s))
+        val t = TimerEngine.advance(s, at(22.0))
+        assertEquals(TimerEvent.RestOverReminder(at(21.0), 6.min, 15.min), t.events.single())
+        assertEquals(at(24.0), TimerEngine.nextBoundary(t.session))
+    }
+
+    @Test
+    fun overtimeRemindersOff_alertsOnlyOnce() {
+        var s = TimerEngine.start(config.copy(restOverReminderMs = 0), t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        assertEquals(at(15.0), TimerEngine.nextBoundary(s))
+        val t = TimerEngine.advance(s, at(16.0))
+        assertEquals(TimerEvent.RestUsedUp(at(15.0), 15.min), t.events.single())
+        assertNull(TimerEngine.nextBoundary(t.session))
+        assertTrue(TimerEngine.advance(t.session, at(40.0)).events.isEmpty())
+
+        // Resuming in overtime does not repeat the alert either.
+        s = TimerEngine.resume(TimerEngine.pause(t.session, at(16.0)).session, at(20.0)).session
+        assertNull(TimerEngine.nextBoundary(s))
+        assertTrue(TimerEngine.advance(s, at(30.0)).events.isEmpty())
+    }
+
+    @Test
+    fun endOfBlockRestHasNoOvertimeReminders() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(25.0)).session, at(25.0)).session
+        val t = TimerEngine.advance(s, at(32.0))
+        assertEquals(Mode.READY, t.session.mode)
+        assertTrue(t.events.none { it is TimerEvent.RestUsedUp || it is TimerEvent.RestOverReminder })
     }
 
     @Test

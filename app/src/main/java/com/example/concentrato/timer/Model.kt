@@ -22,6 +22,11 @@ data class TimerConfig(
      * Zero turns the prompt off: rest starts on its own when focus is done.
      */
     val restPromptMs: Long = 30_000L,
+    /**
+     * After a mid-block rest runs past its budget, a reminder to switch back fires this often.
+     * Zero turns the reminders off: only the one "rest used up" alert fires.
+     */
+    val restOverReminderMs: Long = MINUTE_MS,
 ) {
     fun isLongRest(block: Int) = block + 1 >= blocksPerCycle
 
@@ -84,8 +89,11 @@ data class Session(
     val previousMode: Mode? = null,
     /** While paused: the mode to go back to. */
     val pausedFrom: Mode? = null,
-    /** Set once the "rest used up" alert has fired for the current rest segment. */
-    val restOverAlerted: Boolean = false,
+    /**
+     * Overtime alerts fired in the current rest segment: the "rest used up" alert, then a reminder
+     * every [TimerConfig.restOverReminderMs]. Alerts due before the segment started are not counted.
+     */
+    val restOverAlerts: Int = 0,
     /** Focus and rest time so far in this session, in order, excluding the running segment. */
     val timeline: List<Spell> = emptyList(),
 ) {
@@ -106,6 +114,9 @@ sealed interface TimerEvent {
 
     /** The rest budget ran out during a mid-block break; [focusLeftMs] of focus remain. */
     data class RestUsedUp(override val at: Long, val focusLeftMs: Long) : TimerEvent
+
+    /** A mid-block break is still going, [overMs] past its budget; [focusLeftMs] of focus remain. */
+    data class RestOverReminder(override val at: Long, val overMs: Long, val focusLeftMs: Long) : TimerEvent
 
     /** A block finished; [nextBlock] (0-based) is ready to start. */
     data class BlockDone(override val at: Long, val nextBlock: Int) : TimerEvent

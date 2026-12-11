@@ -20,6 +20,7 @@ object SessionCodec {
             put("longRest", s.config.longRestMs)
             put("blocks", s.config.blocksPerCycle)
             put("restPrompt", s.config.restPromptMs)
+            put("restOverReminder", s.config.restOverReminderMs)
         })
         put("mode", s.mode.name)
         put("block", s.block)
@@ -29,7 +30,7 @@ object SessionCodec {
         put("segmentStart", s.segmentStart)
         s.previousMode?.let { put("previous", it.name) }
         s.pausedFrom?.let { put("pausedFrom", it.name) }
-        put("restOverAlerted", s.restOverAlerted)
+        put("restOverAlerts", s.restOverAlerts)
         // Compact: [block, duration] per spell, with the duration negative for rest.
         put("timeline", JSONArray(s.timeline.map {
             JSONArray(listOf(it.block, if (it.mode == Mode.REST) -it.durationMs else it.durationMs))
@@ -49,6 +50,7 @@ object SessionCodec {
                 longRestMs = c.getLong("longRest"),
                 blocksPerCycle = c.getInt("blocks"),
                 restPromptMs = c.optLong("restPrompt", TimerConfig.Classic.restPromptMs),
+                restOverReminderMs = c.optLong("restOverReminder", TimerConfig.Classic.restOverReminderMs),
             ),
             mode = Mode.valueOf(o.getString("mode")),
             block = o.getInt("block"),
@@ -58,7 +60,8 @@ object SessionCodec {
             segmentStart = o.getLong("segmentStart"),
             previousMode = if (o.has("previous")) Mode.valueOf(o.getString("previous")) else null,
             pausedFrom = if (o.has("pausedFrom")) Mode.valueOf(o.getString("pausedFrom")) else null,
-            restOverAlerted = o.optBoolean("restOverAlerted"),
+            // Earlier versions kept only whether the one "rest used up" alert had fired.
+            restOverAlerts = if (o.has("restOverAlerts")) o.getInt("restOverAlerts") else if (o.optBoolean("restOverAlerted")) 1 else 0,
             timeline = o.optJSONArray("timeline")?.let { a ->
                 List(a.length()) { i ->
                     val spell = a.getJSONArray(i)

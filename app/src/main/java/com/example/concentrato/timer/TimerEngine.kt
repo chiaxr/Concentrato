@@ -5,7 +5,8 @@ package com.example.concentrato.timer
  * one switch moves between them:
  *
  * - Switching to rest mid-block freezes focus and spends rest budget. Past the budget, rest runs
- *   into overtime (negative rest left) and an alert fires once.
+ *   into overtime (negative rest left): an alert fires, then a reminder every
+ *   [TimerConfig.restOverReminderMs] (if set) until the user switches back or pauses.
  * - When focus reaches zero, the rest left is offered (REST_PROMPT) rather than started. The switch
  *   starts it; with no answer within [TimerConfig.restPromptMs] the next block starts on its own
  *   and the rest is added to its budget (after the last block, the session completes instead).
@@ -50,9 +51,20 @@ object TimerEngine {
                     val end = s.segmentStart + budgetLeft
                     when {
                         s.focusComplete && now >= end -> finishBlock(s, maxOf(end, s.segmentStart), events)
-                        !s.focusComplete && budgetLeft > 0 && now >= end && !s.restOverAlerted -> {
-                            events += TimerEvent.RestUsedUp(end, s.config.focusMs - s.focusDoneMs)
-                            s.copy(restOverAlerted = true)
+                        !s.focusComplete -> {
+                            val first = nextOverAlert(s) ?: break
+                            if (now < overAlertAt(s, first)) break
+                            // Reminders that passed while nobody was looking collapse into the latest.
+                            val interval = s.config.restOverReminderMs
+                            val latest = if (interval > 0) maxOf(first, (now - end) / interval) else first
+                            val at = overAlertAt(s, latest)
+                            val focusLeft = s.config.focusMs - s.focusDoneMs
+                            events += if (latest == 0L) {
+                                TimerEvent.RestUsedUp(at, focusLeft)
+                            } else {
+                                TimerEvent.RestOverReminder(at, latest * interval, focusLeft)
+                            }
+                            s.copy(restOverAlerts = s.restOverAlerts + (latest - first + 1).toInt())
                         }
                         else -> break
                     }
@@ -78,7 +90,7 @@ object TimerEngine {
             } else {
                 enter(closeSegment(s, now, allowUndo = true), Mode.FOCUS, now)
             }
-            Mode.REST_PROMPT -> s.copy(mode = Mode.REST, segmentStart = now, previousMode = null, restOverAlerted = false)
+            Mode.REST_PROMPT -> s.copy(mode = Mode.REST, segmentStart = now, previousMode = null, restOverAlerts = 0)
             Mode.READY -> startBlock(s, now)
             Mode.PAUSED -> resumeFromPause(s, now)
             Mode.COMPLETE -> s
@@ -131,13 +143,10 @@ object TimerEngine {
     fun nextBoundary(session: Session): Long? = when (session.mode) {
         Mode.FOCUS -> session.segmentStart + focusLeftAtSegmentStart(session)
         Mode.REST_PROMPT -> session.segmentStart + session.config.restPromptMs
-        Mode.REST -> {
-            val left = restLeftAtSegmentStart(session)
-            when {
-                session.focusComplete -> session.segmentStart + maxOf(0, left)
-                left > 0 && !session.restOverAlerted -> session.segmentStart + left
-                else -> null
-            }
+        Mode.REST -> if (session.focusComplete) {
+            session.segmentStart + maxOf(0, restLeftAtSegmentStart(session))
+        } else {
+            nextOverAlert(session)?.let { overAlertAt(session, it) }
         }
         else -> null
     }
@@ -158,7 +167,8 @@ object TimerEngine {
             restTotalMs = if (s.mode == Mode.COMPLETE) s.config.restBudgetMs(block) else s.restBudgetMs,
             restLeftMs = restLeft,
             isLongRest = s.config.isLongRest(block),
-            endsAt = nextBoundary(s),
+            // Overtime reminders are alarms, not an end time to show.
+            endsAt = if (s.mode == Mode.REST && !s.focusComplete && restLeft <= 0) null else nextBoundary(s),
         )
     }
 
@@ -186,6 +196,27 @@ object TimerEngine {
     private fun focusLeftAtSegmentStart(s: Session) = (s.config.focusMs - s.focusDoneMs).coerceAtLeast(0)
 
     private fun restLeftAtSegmentStart(s: Session) = s.restBudgetMs - s.restUsedMs
+
+    /**
+     * Index of the next overtime alert in a mid-block rest: 0 is "rest used up" when the budget
+     * runs out, k is the reminder k × [TimerConfig.restOverReminderMs] later. Alerts whose time had
+     * already passed when this segment started (it resumed from a pause in overtime) are skipped.
+     * Null when no alert is coming: reminders are off and "rest used up" has fired or passed.
+     */
+    private fun nextOverAlert(s: Session): Long? {
+        val interval = s.config.restOverReminderMs
+        val overAtStart = -restLeftAtSegmentStart(s)
+        val skipped = when {
+            overAtStart < 0 -> 0
+            interval <= 0 -> 1
+            else -> overAtStart / interval + 1
+        }
+        val index = skipped + s.restOverAlerts
+        return if (index > 0 && interval <= 0) null else index
+    }
+
+    private fun overAlertAt(s: Session, index: Long) =
+        s.segmentStart + restLeftAtSegmentStart(s) + index * s.config.restOverReminderMs
 
     /** Adds the running segment's time to its clock, or to the previous one if it was a mis-tap. */
     private fun closeSegment(s: Session, at: Long, allowUndo: Boolean): Session {
@@ -219,14 +250,14 @@ object TimerEngine {
     }
 
     private fun enter(s: Session, mode: Mode, at: Long) =
-        s.copy(mode = mode, previousMode = s.mode, segmentStart = at, restOverAlerted = false)
+        s.copy(mode = mode, previousMode = s.mode, segmentStart = at, restOverAlerts = 0)
 
     private fun resumeFromPause(s: Session, now: Long) = s.copy(
         mode = s.pausedFrom ?: Mode.FOCUS,
         pausedFrom = null,
         previousMode = null,
         segmentStart = now,
-        restOverAlerted = false,
+        restOverAlerts = 0,
     )
 
     private fun startBlock(s: Session, at: Long) = s.copy(
@@ -236,7 +267,7 @@ object TimerEngine {
         segmentStart = at,
         previousMode = null,
         pausedFrom = null,
-        restOverAlerted = false,
+        restOverAlerts = 0,
     )
 
     private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
@@ -245,7 +276,7 @@ object TimerEngine {
             focusDoneMs = s.config.focusMs,
             segmentStart = at,
             previousMode = null,
-            restOverAlerted = false,
+            restOverAlerts = 0,
         )
         val budgetLeft = restLeftAtSegmentStart(prompting)
         events += TimerEvent.FocusDone(at, budgetLeft.coerceAtLeast(0))
@@ -298,7 +329,7 @@ object TimerEngine {
                 segmentStart = at,
                 previousMode = null,
                 pausedFrom = null,
-                restOverAlerted = false,
+                restOverAlerts = 0,
             )
         }
     }

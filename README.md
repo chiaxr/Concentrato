@@ -26,7 +26,7 @@ The switch moves between them:
 
 - **Focus → rest, mid-block.** Focus freezes and rest starts spending the block's budget. This replaces a separate "stepped away" mode: being interrupted *is* taking rest early.
 - **Rest → focus.** Focus resumes from where it stopped.
-- **Rest past the budget** carries on as overtime ("+0:42 over") and alerts once. In focus with no rest left, the switch is greyed out and switching to rest is not allowed.
+- **Rest past the budget** carries on as overtime ("+0:42 over") and alerts, then vibrates again every minute (set by the overtime reminder) until you switch back to focus or pause. In focus with no rest left, the switch is greyed out and switching to rest is not allowed.
 - **When focus reaches zero,** the watch buzzes and offers the rest that is left ("REST?") instead of starting it. Tap to start it. With no answer within the rest prompt time (30 seconds by default), the next block's focus starts on its own and the rest is saved: it is added to that block's rest budget. After the last block, an unanswered prompt ends the session. With the rest prompt set to Off, rest starts on its own instead. If the budget is already spent, the block ends there.
 - **When that end-of-block rest runs out,** the block is done and the next one waits for you to start it. Switching to focus during the end-of-block rest skips straight to the next block, and the rest you had left is added to that block's rest budget (it keeps adding up across blocks). Rest that runs out or is skipped does not carry over.
 - **The last block** gets the long rest. After it the session ends and the app returns to the start screen.
@@ -37,7 +37,7 @@ Example with the defaults: focus for 10 minutes, get interrupted for 3, switch b
 
 ### Settings
 
-Focus (5–90 min), short rest (1–30 min), long rest (1–60 min), blocks per session (1–8), the rest prompt (Off, or 5–120 s to answer before the next block starts), and alert vibration. A "Classic Pomodoro" shortcut restores 25 / 5 / 15 × 4 and leaves the rest prompt as it is. Changes apply from the next session; a running session keeps the durations it started with.
+Focus (5–90 min), short rest (1–30 min), long rest (1–60 min), blocks per session (1–8), the rest prompt (Off, or 5–120 s to answer before the next block starts), the overtime reminder (Off to alert only once, or every 1–15 min), and alert vibration. A "Classic Pomodoro" shortcut restores 25 / 5 / 15 × 4 and leaves the rest prompt and overtime reminder as they are. Changes apply from the next session; a running session keeps the durations it started with.
 
 ---
 
@@ -67,7 +67,7 @@ Around the edge, an arc shows the session so far: each stretch of focus (tomato)
 ### Outside the app
 
 - **Ongoing activity:** while a session runs, a chip on the watch face shows the live countdown (drawn by the system, so the app does not wake up to update it). Its notification has a Switch / Resume / Start button.
-- **Alerts:** a vibrating notification when focus ends (with **Start rest** and **Keep focusing** buttons; a quiet one follows if the next block starts on its own), when the block's rest runs out, when a mid-block rest goes over budget, and when all blocks are done. Alerts for boundaries that passed long ago (for example, while the watch was off) are posted silently. Alerts are categorised as alarms, so Do Not Disturb lets them through only if it allows alarms.
+- **Alerts:** a vibrating notification when focus ends (with **Start rest** and **Keep focusing** buttons; a quiet one follows if the next block starts on its own), when the block's rest runs out, when a mid-block rest goes over budget (and again at each overtime reminder, every minute by default, until you switch back or pause), and when all blocks are done. Alerts for boundaries that passed long ago (for example, while the watch was off) are posted silently. Alerts are categorised as alarms, so Do Not Disturb lets them through only if it allows alarms.
 - **Tile:** shows the current mode with an end time ("until 10:32") rather than a ticking countdown, and a button that does the same as the main switch (or starts / resumes). When rest is not allowed, the button opens the app instead.
 - **Always-on display:** a low-power face with minutes left and the end time, no filled areas.
 

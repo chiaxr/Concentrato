@@ -148,18 +148,25 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
     BLOCKS("Blocks per session", "blocks", (1..8).toList()),
 
     /** Seconds to answer "start rest?" when focus ends; 0 starts rest on its own. */
-    REST_PROMPT("Rest prompt", "s", listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120));
+    REST_PROMPT("Rest prompt", "s", listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120)),
 
-    /** "25 min", "4 blocks", "1 block", "30 s, then next block", "Off: rest starts by itself". */
+    /** Minutes between reminders once a mid-block rest is over budget; 0 alerts only once. */
+    OVER_REMINDER("Overtime reminder", "min", listOf(0, 1, 2, 3, 5, 10, 15));
+
+    /** "25 min", "4 blocks", "1 block", "30 s, then next block", "Every 1 min", "Off: …". */
     fun format(v: Int): String = when {
         this == REST_PROMPT -> if (v == 0) "Off: rest starts by itself" else "$v s, then next block"
+        this == OVER_REMINDER -> if (v == 0) "Off: alert once" else "Every $v min"
         v == 1 && unit == "blocks" -> "1 block"
         else -> "$v $unit"
     }
 
+    /** Fields where 0 turns the behaviour off; the picker shows "Off" for it. */
+    private val hasOff get() = values.first() == 0
+
     /** The number in the picker, and the unit beside it (none for "Off"). */
-    fun pickerText(v: Int): String = if (this == REST_PROMPT && v == 0) "Off" else v.toString()
-    fun pickerUnit(v: Int): String = if (this == REST_PROMPT && v == 0) "" else unit
+    fun pickerText(v: Int): String = if (hasOff && v == 0) "Off" else v.toString()
+    fun pickerUnit(v: Int): String = if (hasOff && v == 0) "" else unit
 
     fun read(c: TimerConfig): Int = when (this) {
         FOCUS -> (c.focusMs / MINUTE_MS).toInt()
@@ -167,6 +174,7 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
         LONG_REST -> (c.longRestMs / MINUTE_MS).toInt()
         BLOCKS -> c.blocksPerCycle
         REST_PROMPT -> (c.restPromptMs / 1000).toInt()
+        OVER_REMINDER -> (c.restOverReminderMs / MINUTE_MS).toInt()
     }
 
     fun write(c: TimerConfig, v: Int): TimerConfig = when (this) {
@@ -175,6 +183,7 @@ enum class SettingField(val title: String, val unit: String, val values: List<In
         LONG_REST -> c.copy(longRestMs = v * MINUTE_MS)
         BLOCKS -> c.copy(blocksPerCycle = v)
         REST_PROMPT -> c.copy(restPromptMs = v * 1000L)
+        OVER_REMINDER -> c.copy(restOverReminderMs = v * MINUTE_MS)
     }
 }
 
@@ -201,9 +210,13 @@ fun SettingsScreen(state: AppState, viewModel: TimerViewModel, onEdit: (SettingF
             )
         }
         actionButton(spec, "Classic Pomodoro", "25 / 5 / 15 min × 4") {
-            // Only the durations: the rest prompt is a preference about how blocks hand over.
+            // Only the durations: the rest prompt and overtime reminders are preferences, not timings.
             viewModel.updateSettings {
-                AppSettings(TimerConfig.Classic.copy(restPromptMs = it.config.restPromptMs), it.alertVibrate)
+                val classic = TimerConfig.Classic.copy(
+                    restPromptMs = it.config.restPromptMs,
+                    restOverReminderMs = it.config.restOverReminderMs,
+                )
+                AppSettings(classic, it.alertVibrate)
             }
         }
         note("Rest you take mid-block comes out of that block's rest. Nothing is recorded once a session ends.")
