@@ -91,6 +91,10 @@ class TimerRepository(context: Context) {
     suspend fun resume() = mutateSession(TimerEngine::resume)
     suspend fun skip() = mutateSession(TimerEngine::skip)
 
+    /** Sets the time left on the shown clock (FOCUS or REST); see [TimerEngine.setTimeLeft]. */
+    suspend fun setTimeLeft(clock: Mode, leftMs: Long) =
+        mutateSession { session, now -> TimerEngine.setTimeLeft(session, now, clock, leftMs) }
+
     /**
      * Resolves boundaries that have passed. Called by alarms, at boot, and when the UI hits 0.
      * With [reapplyEffects], alarms and notifications are re-posted even if nothing changed.

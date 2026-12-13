@@ -83,6 +83,13 @@ data class Session(
      * prompt run out.
      */
     val restCarryMs: Long = 0,
+    /**
+     * Focus added to the current block (negative: taken away) by editing its clock, on top of
+     * [TimerConfig.focusMs].
+     */
+    val focusExtraMs: Long = 0,
+    /** Rest added to the current block's budget (negative: taken away) by editing its clock. */
+    val restExtraMs: Long = 0,
     /** Start of the current segment (running focus or rest, pause, rest prompt, or ready). */
     val segmentStart: Long,
     /** Mode of the segment before this one, used to undo a mis-tapped switch. */
@@ -97,10 +104,16 @@ data class Session(
     /** Focus and rest time so far in this session, in order, excluding the running segment. */
     val timeline: List<Spell> = emptyList(),
 ) {
-    val focusComplete get() = focusDoneMs >= config.focusMs
+    /** The current block's focus length, including any time added or taken away by editing. */
+    val focusLengthMs get() = config.focusMs + focusExtraMs
 
-    /** The current block's rest budget, including any rest carried over from the block before. */
-    val restBudgetMs get() = config.restBudgetMs(block) + restCarryMs
+    val focusComplete get() = focusDoneMs >= focusLengthMs
+
+    /**
+     * The current block's rest budget, including any rest carried over from the block before and
+     * any added or taken away by editing.
+     */
+    val restBudgetMs get() = config.restBudgetMs(block) + restCarryMs + restExtraMs
 }
 
 /** A stretch of focus or rest in [block] (0-based). Pauses and waits between blocks are left out. */

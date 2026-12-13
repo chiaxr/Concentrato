@@ -58,7 +58,7 @@ object TimerEngine {
                             val interval = s.config.restOverReminderMs
                             val latest = if (interval > 0) maxOf(first, (now - end) / interval) else first
                             val at = overAlertAt(s, latest)
-                            val focusLeft = s.config.focusMs - s.focusDoneMs
+                            val focusLeft = s.focusLengthMs - s.focusDoneMs
                             events += if (latest == 0L) {
                                 TimerEvent.RestUsedUp(at, focusLeft)
                             } else {
@@ -130,12 +130,45 @@ object TimerEngine {
                 finishBlock(running, now, events)
             } else {
                 val closed = closeSegment(running, now, allowUndo = false)
-                    .copy(focusDoneMs = running.config.focusMs, pausedFrom = null)
+                    .copy(focusDoneMs = running.focusLengthMs, pausedFrom = null)
                 val resting = enter(closed, Mode.REST, now).copy(previousMode = null)
                 if (restLeftAtSegmentStart(resting) <= 0) finishBlock(resting, now, events) else resting
             }
             Mode.REST_PROMPT -> skipRestToNextBlock(running, now, events, announce = false)
             else -> s
+        }
+    }
+
+    /**
+     * Sets the time left on [clock] (FOCUS or REST) to [leftMs] by lengthening or shortening the
+     * current block's focus or rest budget. Only the clock the timer shows can be edited: focus or
+     * rest while running or paused, and rest at the rest prompt. The time already spent stays as
+     * it was. An edit that lands on a boundary (e.g. rest set to nothing left at the prompt)
+     * resolves it straight away.
+     */
+    fun setTimeLeft(session: Session, now: Long, clock: Mode, leftMs: Long): Transition = act(session, now) { s, _ ->
+        if (leftMs < 0 || clock != editableClock(s, now)) return@act s
+        // Restart a running segment at now, so the overtime alerts count from the new budget.
+        val base = if (s.mode == Mode.FOCUS || s.mode == Mode.REST) {
+            closeSegment(s, now, allowUndo = false).copy(segmentStart = now, previousMode = null, restOverAlerts = 0)
+        } else {
+            s
+        }
+        if (clock == Mode.FOCUS) {
+            base.copy(focusExtraMs = base.focusExtraMs + leftMs - focusLeftAtSegmentStart(base))
+        } else {
+            base.copy(restExtraMs = base.restExtraMs + leftMs - restLeftAtSegmentStart(base))
+        }
+    }
+
+    /** The clock [setTimeLeft] can change at [now] (FOCUS or REST), or null if neither. */
+    fun editableClock(session: Session, now: Long): Mode? {
+        val s = advance(session, now).session
+        return when (s.mode) {
+            Mode.FOCUS, Mode.REST -> s.mode
+            Mode.REST_PROMPT -> Mode.REST
+            Mode.PAUSED -> s.pausedFrom
+            else -> null
         }
     }
 
@@ -162,7 +195,7 @@ object TimerEngine {
             pausedFrom = s.pausedFrom,
             blockNumber = block + 1,
             totalBlocks = s.config.blocksPerCycle,
-            focusTotalMs = s.config.focusMs,
+            focusTotalMs = s.focusLengthMs,
             focusLeftMs = focusLeft,
             restTotalMs = if (s.mode == Mode.COMPLETE) s.config.restBudgetMs(block) else s.restBudgetMs,
             restLeftMs = restLeft,
@@ -193,7 +226,7 @@ object TimerEngine {
         return Transition(settled.session, events + settled.events)
     }
 
-    private fun focusLeftAtSegmentStart(s: Session) = (s.config.focusMs - s.focusDoneMs).coerceAtLeast(0)
+    private fun focusLeftAtSegmentStart(s: Session) = (s.focusLengthMs - s.focusDoneMs).coerceAtLeast(0)
 
     private fun restLeftAtSegmentStart(s: Session) = s.restBudgetMs - s.restUsedMs
 
@@ -273,7 +306,7 @@ object TimerEngine {
     private fun focusDone(s: Session, at: Long, events: MutableList<TimerEvent>): Session {
         val prompting = logged(s, Mode.FOCUS, at).copy(
             mode = if (s.config.restPromptMs > 0) Mode.REST_PROMPT else Mode.REST,
-            focusDoneMs = s.config.focusMs,
+            focusDoneMs = s.focusLengthMs,
             segmentStart = at,
             previousMode = null,
             restOverAlerts = 0,
@@ -326,6 +359,8 @@ object TimerEngine {
                 focusDoneMs = 0,
                 restUsedMs = 0,
                 restCarryMs = carryMs,
+                focusExtraMs = 0,
+                restExtraMs = 0,
                 segmentStart = at,
                 previousMode = null,
                 pausedFrom = null,

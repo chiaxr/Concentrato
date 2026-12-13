@@ -11,6 +11,7 @@ import com.example.concentrato.ConcentratoApp
 import com.example.concentrato.data.AppSettings
 import com.example.concentrato.data.AppState
 import com.example.concentrato.data.TimerRepository
+import com.example.concentrato.timer.Mode
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -31,6 +32,7 @@ class TimerViewModel(app: Application) : AndroidViewModel(app) {
     fun pause() = act { pause() }
     fun resume() = act { resume() }
     fun skip() = act { skip() }
+    fun setTimeLeft(clock: Mode, leftMs: Long) = act { setTimeLeft(clock, leftMs) }
     fun endSession() = act { endSession() }
     fun refresh() = act { refresh() }
     fun reapplyEffects() = act { refresh(reapplyEffects = true) }

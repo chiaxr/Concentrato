@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import com.example.concentrato.R
 import com.example.concentrato.data.AppSettings
 import com.example.concentrato.data.AppState
 import com.example.concentrato.timer.MINUTE_MS
+import com.example.concentrato.timer.Mode
 import com.example.concentrato.timer.Session
 import com.example.concentrato.timer.TimerConfig
 import com.example.concentrato.timer.TimerEngine
@@ -261,6 +263,76 @@ fun SettingPickerScreen(state: AppState, viewModel: TimerViewModel, field: Setti
                 onClick = {
                     val value = values[pickerState.selectedOptionIndex]
                     viewModel.updateSettings { it.copy(config = field.write(it.config, value)) }
+                    onDone()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                buttonSize = EdgeButtonSize.Small,
+            ) {
+                Icon(painterResource(R.drawable.ic_check), contentDescription = "Save")
+            }
+        }
+    }
+}
+
+// --- editing the time left ---
+
+/** Whole minutes the time-left picker offers. */
+private val TimeLeftMinutes = (1..180).toList()
+
+/**
+ * Sets the time left on [clock] (FOCUS or REST) in whole minutes. The picker starts on the time
+ * shown, rounded up; saving it unchanged leaves the seconds as they were. The clock keeps running
+ * meanwhile, and the screen closes by itself if the clock stops being editable (focus runs out, the
+ * rest prompt times out, the session ends).
+ */
+@Composable
+fun TimeLeftPickerScreen(state: AppState, viewModel: TimerViewModel, clock: Mode, onDone: () -> Unit) {
+    val session = state.session
+    val editable = session != null && TimerEngine.editableClock(session, viewModel.now()) == clock
+    LaunchedEffect(editable) { if (!editable) onDone() }
+    if (session == null) return
+
+    // The picker's starting minute, and whether it is the time shown (not clamped into range, as
+    // for rest in overtime): only then does saving it unchanged leave the clock alone.
+    val (initialIndex, initialIsShown) = remember {
+        val snap = TimerEngine.snapshot(session, viewModel.now())
+        val leftMs = if (clock == Mode.FOCUS) snap.focusLeftMs else snap.restLeftMs
+        val minutes = ((leftMs.coerceAtLeast(0) + MINUTE_MS - 1) / MINUTE_MS).toInt()
+        val clamped = minutes.coerceIn(TimeLeftMinutes.first(), TimeLeftMinutes.last())
+        TimeLeftMinutes.indexOf(clamped) to (clamped == minutes)
+    }
+    val pickerState = rememberPickerState(
+        initialNumberOfOptions = TimeLeftMinutes.size,
+        initiallySelectedIndex = initialIndex,
+        shouldRepeatOptions = false,
+    )
+    val name = if (clock == Mode.FOCUS) "Focus" else "Rest"
+    val title: @Composable () -> Unit = { TimeText { timeTextCurvedText("$name left") } }
+    ScreenScaffold(timeText = title) { _ ->
+        Box(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(top = 30.dp, bottom = 60.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Picker(
+                    state = pickerState,
+                    contentDescription = { "$name left: ${TimeLeftMinutes[pickerState.selectedOptionIndex]} min" },
+                    modifier = Modifier.width(96.dp).fillMaxHeight(),
+                ) { index ->
+                    Text(TimeLeftMinutes[index].toString(), style = MaterialTheme.typography.numeralMedium)
+                }
+                Text(
+                    "min",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            EdgeButton(
+                onClick = {
+                    val index = pickerState.selectedOptionIndex
+                    if (index != initialIndex || !initialIsShown) viewModel.setTimeLeft(clock, TimeLeftMinutes[index] * MINUTE_MS)
                     onDone()
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),

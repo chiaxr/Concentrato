@@ -27,6 +27,8 @@ object SessionCodec {
         put("focusDone", s.focusDoneMs)
         put("restUsed", s.restUsedMs)
         put("restCarry", s.restCarryMs)
+        put("focusExtra", s.focusExtraMs)
+        put("restExtra", s.restExtraMs)
         put("segmentStart", s.segmentStart)
         s.previousMode?.let { put("previous", it.name) }
         s.pausedFrom?.let { put("pausedFrom", it.name) }
@@ -57,6 +59,8 @@ object SessionCodec {
             focusDoneMs = o.getLong("focusDone"),
             restUsedMs = o.getLong("restUsed"),
             restCarryMs = o.optLong("restCarry"),
+            focusExtraMs = o.optLong("focusExtra"),
+            restExtraMs = o.optLong("restExtra"),
             segmentStart = o.getLong("segmentStart"),
             previousMode = if (o.has("previous")) Mode.valueOf(o.getString("previous")) else null,
             pausedFrom = if (o.has("pausedFrom")) Mode.valueOf(o.getString("pausedFrom")) else null,

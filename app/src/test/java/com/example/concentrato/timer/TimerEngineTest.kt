@@ -488,4 +488,99 @@ class TimerEngineTest {
             TimerEngine.timeline(s, at(35.0)),
         )
     }
+
+    // --- editing the time left ---
+
+    @Test
+    fun editingFocusLengthensOrShortensOnlyThisBlock() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.setTimeLeft(s, at(10.0), Mode.FOCUS, 20.min).session
+        val snap = TimerEngine.snapshot(s, at(10.0))
+        assertEquals(20.min, snap.focusLeftMs)
+        assertEquals(30.min, snap.focusTotalMs)
+        assertEquals(5.min, snap.restLeftMs)
+        assertEquals(at(30.0), TimerEngine.nextBoundary(s))
+
+        s = TimerEngine.setTimeLeft(s, at(12.0), Mode.FOCUS, 3.min).session
+        assertEquals(at(15.0), TimerEngine.nextBoundary(s))
+        assertEquals(listOf(focus(15.min)), TimerEngine.timeline(s, at(15.0)))
+
+        // Rest runs out at 20; the next block has the configured length again.
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(15.0)).session, at(15.0)).session
+        s = TimerEngine.toggle(TimerEngine.advance(s, at(21.0)).session, at(21.0)).session
+        val next = TimerEngine.snapshot(s, at(21.0))
+        assertEquals(2, next.blockNumber)
+        assertEquals(25.min, next.focusLeftMs)
+        assertEquals(25.min, next.focusTotalMs)
+    }
+
+    @Test
+    fun editingFocusWhilePausedTakesEffectOnResume() {
+        var s = TimerEngine.pause(TimerEngine.start(config, t0), at(10.0)).session
+        s = TimerEngine.setTimeLeft(s, at(12.0), Mode.FOCUS, 20.min).session
+        assertEquals(Mode.PAUSED, s.mode)
+        assertEquals(20.min, TimerEngine.snapshot(s, at(30.0)).focusLeftMs)
+        s = TimerEngine.resume(s, at(40.0)).session
+        assertEquals(at(60.0), TimerEngine.nextBoundary(s))
+    }
+
+    @Test
+    fun focusSetToNothingLeftEndsFocusNow() {
+        val t = TimerEngine.setTimeLeft(TimerEngine.start(config, t0), at(10.0), Mode.FOCUS, 0)
+        assertEquals(Mode.REST_PROMPT, t.session.mode)
+        assertEquals(TimerEvent.FocusDone(at(10.0), 5.min), t.events.single())
+    }
+
+    @Test
+    fun editingRestInOvertimeGivesANewBudgetAndAlertsAgainWhenItRunsOut() {
+        var s = TimerEngine.start(config, t0)
+        s = TimerEngine.toggle(s, at(10.0)).session
+        s = TimerEngine.advance(s, at(17.0)).session // 2 min over, alerts fired
+        s = TimerEngine.setTimeLeft(s, at(17.0), Mode.REST, 3.min).session
+        val snap = TimerEngine.snapshot(s, at(17.0))
+        assertEquals(3.min, snap.restLeftMs)
+        assertEquals(10.min, snap.restTotalMs)
+        assertEquals(15.min, snap.focusLeftMs)
+        assertEquals(at(20.0), TimerEngine.nextBoundary(s))
+        assertEquals(TimerEvent.RestUsedUp(at(20.0), 15.min), TimerEngine.advance(s, at(20.5)).events.single())
+        assertEquals(listOf(focus(10.min), rest(8.min)), TimerEngine.timeline(s, at(18.0)))
+    }
+
+    @Test
+    fun editingRestAtThePromptChangesTheRestOffered() {
+        var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        s = TimerEngine.setTimeLeft(s, at(25.0) + 10.sec, Mode.REST, 8.min).session
+        assertEquals(Mode.REST_PROMPT, s.mode)
+        assertEquals(8.min, TimerEngine.snapshot(s, at(25.0) + 10.sec).restLeftMs)
+        s = TimerEngine.toggle(s, at(25.0) + 20.sec).session
+        assertEquals(at(33.0) + 20.sec, TimerEngine.nextBoundary(s))
+    }
+
+    @Test
+    fun editingEndOfBlockRestMovesWhenTheBlockEnds() {
+        var s = TimerEngine.advance(TimerEngine.start(config, t0), at(25.0)).session
+        s = TimerEngine.toggle(s, at(25.0)).session
+        s = TimerEngine.setTimeLeft(s, at(27.0), Mode.REST, 1.min).session
+        assertEquals(at(28.0), TimerEngine.nextBoundary(s))
+        val t = TimerEngine.advance(s, at(28.0))
+        assertEquals(Mode.READY, t.session.mode)
+        assertEquals(5.min, TimerEngine.snapshot(t.session, at(28.0)).restLeftMs)
+    }
+
+    @Test
+    fun onlyTheShownClockCanBeEdited() {
+        val s = TimerEngine.start(config, t0)
+        assertEquals(Mode.FOCUS, TimerEngine.editableClock(s, at(1.0)))
+        assertEquals(s, TimerEngine.setTimeLeft(s, at(1.0), Mode.REST, 10.min).session)
+
+        val resting = TimerEngine.toggle(s, at(1.0)).session
+        assertEquals(Mode.REST, TimerEngine.editableClock(resting, at(2.0)))
+        assertEquals(Mode.REST, TimerEngine.editableClock(TimerEngine.pause(resting, at(2.0)).session, at(3.0)))
+
+        // Between blocks nothing is running.
+        val ready = TimerEngine.skip(TimerEngine.skip(s, at(1.0)).session, at(2.0)).session
+        assertEquals(Mode.READY, ready.mode)
+        assertNull(TimerEngine.editableClock(ready, at(3.0)))
+        assertEquals(ready, TimerEngine.setTimeLeft(ready, at(3.0), Mode.FOCUS, 10.min).session)
+    }
 }

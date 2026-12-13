@@ -19,6 +19,7 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.example.concentrato.presentation.theme.ConcentratoTheme
+import com.example.concentrato.timer.Mode
 import com.example.concentrato.timer.TimerEngine
 import kotlinx.coroutines.delay
 
@@ -26,6 +27,7 @@ private object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
     const val EDIT = "edit/{field}"
+    const val TIME_LEFT = "time/{clock}"
 }
 
 @Composable
@@ -53,7 +55,11 @@ fun ConcentratoUi(viewModel: TimerViewModel) {
             }
             SwipeDismissableNavHost(navController = nav, startDestination = Routes.HOME) {
                 composable(Routes.HOME) {
-                    HomeScreen(state, viewModel, onOpenSettings = { nav.navigate(Routes.SETTINGS) })
+                    HomeScreen(
+                        state, viewModel,
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                        onEditTime = { clock -> nav.navigate("time/${clock.name}") },
+                    )
                 }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(state, viewModel, onEdit = { field -> nav.navigate("edit/${field.name}") })
@@ -63,6 +69,12 @@ fun ConcentratoUi(viewModel: TimerViewModel) {
                         SettingField.entries.firstOrNull { it.name == name }
                     } ?: SettingField.FOCUS
                     SettingPickerScreen(state, viewModel, field, onDone = { nav.popBackStack() })
+                }
+                composable(Routes.TIME_LEFT) { entry ->
+                    val clock = if (entry.arguments?.getString("clock") == Mode.REST.name) Mode.REST else Mode.FOCUS
+                    // Popping to home, not one step: the screen can close itself (when the clock
+                    // stops being editable) and be dismissed by the user in the same moment.
+                    TimeLeftPickerScreen(state, viewModel, clock, onDone = { nav.popBackStack(Routes.HOME, inclusive = false) })
                 }
             }
 

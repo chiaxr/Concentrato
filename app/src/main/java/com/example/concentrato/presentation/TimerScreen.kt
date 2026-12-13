@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -109,10 +110,16 @@ private val NoTimeText: @Composable () -> Unit = {}
 
 /**
  * Home: two pages. The first shows only the two clocks and the switch; swiping left reaches the
- * controls (pause, skip, end, settings).
+ * controls (pause, skip, end, settings). A long press on the clock calls [onEditTime] with the
+ * clock (FOCUS or REST) to edit.
  */
 @Composable
-fun HomeScreen(state: AppState, viewModel: TimerViewModel, onOpenSettings: () -> Unit) {
+fun HomeScreen(
+    state: AppState,
+    viewModel: TimerViewModel,
+    onOpenSettings: () -> Unit,
+    onEditTime: (Mode) -> Unit,
+) {
     val pagerState = rememberPagerState(pageCount = { 2 })
     // Opening from the tile or a notification always shows the timer page.
     LaunchedEffect(viewModel.homeRequests) {
@@ -137,7 +144,7 @@ fun HomeScreen(state: AppState, viewModel: TimerViewModel, onOpenSettings: () ->
         HorizontalPager(state = pagerState, beyondViewportPageCount = 1) { page ->
             AnimatedPage(pageIndex = page, pagerState = pagerState) {
                 if (page == 0) {
-                    TimerPage(state, viewModel, gestureActive = pagerState.currentPage == 0)
+                    TimerPage(state, viewModel, gestureActive = pagerState.currentPage == 0, onEditTime = onEditTime)
                 } else {
                     ControlsPage(state, viewModel, onOpenSettings)
                 }
@@ -185,7 +192,7 @@ private data class SwitchUi(
 private data class ClockFace(val label: String, val color: Color, val running: Running)
 
 @Composable
-private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive: Boolean) {
+private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive: Boolean, onEditTime: (Mode) -> Unit) {
     val session = state.session
     val now = rememberTimelineNow(viewModel::now, anchor = session?.segmentStart ?: 0, ticking = session != null)
     val ui = timerUi(state, session, now)
@@ -193,6 +200,25 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
     // Stable callbacks, so the switch can skip the once-a-second recomposition.
     val onToggle = remember(viewModel) { { viewModel.toggle() } }
     val onPause = remember(viewModel) { { viewModel.pause() } }
+    // The shown clock, while it is one that can be edited. A long press anywhere in the clock area
+    // (above the switch) opens its editor; a press that turns into a swipe is left to the pager,
+    // since the tap detector gives up once the pager takes the drag.
+    val editClock = if (session != null && !ambient) TimerEngine.editableClock(session, now) else null
+    val haptics = LocalHapticFeedback.current
+    // Read through state, so a new callback doesn't restart the gesture handler mid-press.
+    val currentOnEditTime by rememberUpdatedState(onEditTime)
+    val editModifier = remember(editClock, haptics) {
+        if (editClock == null) {
+            Modifier
+        } else {
+            Modifier.pointerInput(editClock) {
+                detectTapGestures(onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnEditTime(editClock)
+                })
+            }
+        }
+    }
 
     // The wall clock is the system time text at the top of the screen.
     ScreenScaffold(timeText = if (ambient) NoTimeText else null) { _ ->
@@ -217,7 +243,10 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
                 },
                 contentAlignment = Alignment.Center,
                 label = "clock",
-                modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = TopInset, bottom = BottomInset),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 16.dp, end = 16.dp, top = TopInset, bottom = BottomInset)
+                    .then(editModifier),
             ) { face ->
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -226,7 +255,9 @@ private fun TimerPage(state: AppState, viewModel: TimerViewModel, gestureActive:
                 ) {
                     val time = if (face.running == Running.FOCUS) ui.focusText else ui.restText
                     ClockLabel(face.label, face.color)
-                    BigClock(time, "${face.label}: $time", bigStyle)
+                    BigClock(time, "${face.label}: $time", bigStyle, editable = editClock != null && face.running == ui.big) {
+                        editClock?.let(onEditTime)
+                    }
                     if (ui.hint != null && face.running == ui.big) {
                         Text(ui.hint, style = typography.bodySmall, color = RestDim, maxLines = 1)
                     }
@@ -331,13 +362,16 @@ private fun ClockLabel(text: String, color: Color) {
 }
 
 @Composable
-private fun BigClock(text: String, description: String, style: TextStyle) {
+private fun BigClock(text: String, description: String, style: TextStyle, editable: Boolean, onEdit: () -> Unit) {
     Text(
         text,
         style = style,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = Modifier.semantics {
+            contentDescription = description
+            if (editable) onLongClick(label = "Edit time left") { onEdit(); true }
+        },
     )
 }
 

@@ -32,6 +32,7 @@ The switch moves between them:
 - **The last block** gets the long rest. After it the session ends and the app returns to the start screen.
 - **Mis-taps:** switching back within 5 seconds undoes a switch, and those seconds go back to the clock you came from (only while rest budget remains).
 - **Pause** freezes both clocks and never counts as rest.
+- **Editing the time left:** long-press the clock to set the time left on it in whole minutes (focus or rest, running or paused, and the rest offered at the prompt). This lengthens or shortens only the current block's focus or rest budget; the time already spent stays as it was. Setting rest in overtime gives it a new budget, and the overtime alert fires again if that runs out.
 
 Example with the defaults: focus for 10 minutes, get interrupted for 3, switch back. Focus still has 15:00 left and the block's rest drops from 5:00 to 2:00. When focus finishes, the remaining 2 minutes of rest are offered; ignore the prompt and they move to the next block instead.
 
@@ -51,6 +52,7 @@ Only what matters while working:
 - The running clock, large, with its label (FOCUS, REST, REST · OVER, LONG REST, PAUSED, or REST? while rest is offered, with a "Focus in 0:27" countdown under it). The other clock is hidden. Switching animates the label and time and cross-fades the colours.
 - A thin ring around the edge for the running clock's remaining time. It closes in symmetrically from the top, so the last minutes are a short arc at the bottom.
 - One compact button at the bottom in the current mode's colour (tomato for focus, teal for rest) with a swap icon. It shows a play icon when there is nothing to switch (idle, between blocks, paused) and turns grey when rest is not allowed. While focus or rest is running, a long press on it pauses (this works even when it is grey).
+- A long press on the clock opens a minutes picker to change the time left on it. Saving the minute it starts on, without scrolling, leaves the clock unchanged.
 
 The text scales down to fit smaller screens and large font settings.
 
